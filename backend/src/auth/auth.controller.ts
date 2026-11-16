@@ -14,8 +14,8 @@ export class AuthController {
 
   private setCookies(response: Response, tokens: { accessToken: string; refreshToken: string }) {
     const secure = process.env.NODE_ENV === "production";
-    response.cookie("access_token", tokens.accessToken, { httpOnly: true, secure, sameSite: "lax", path: "/", maxAge: 15 * 60 * 1000 });
-    response.cookie("refresh_token", tokens.refreshToken, { httpOnly: true, secure, sameSite: "lax", path: "/api/auth", maxAge: 7 * 24 * 60 * 60 * 1000 });
+    response.cookie("access_token", tokens.accessToken, { httpOnly: true, secure, sameSite: "lax", path: "/", maxAge: 2 * 60 * 60 * 1000 });
+    response.cookie("refresh_token", tokens.refreshToken, { httpOnly: true, secure, sameSite: "lax", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000 });
   }
 
   @Post("login")
@@ -38,6 +38,7 @@ export class AuthController {
     await this.auth.logout(request.cookies?.refresh_token, request.cookies?.access_token);
     const secure = process.env.NODE_ENV === "production";
     response.clearCookie("access_token", { httpOnly: true, secure, sameSite: "lax", path: "/" });
+    response.clearCookie("refresh_token", { httpOnly: true, secure, sameSite: "lax", path: "/" });
     response.clearCookie("refresh_token", { httpOnly: true, secure, sameSite: "lax", path: "/api/auth" });
   }
 
@@ -46,8 +47,19 @@ export class AuthController {
   me(@CurrentUser() user: AccessPayload) { return user; }
 
   @Get("session")
-  async session(@Req() request: Request) {
-    return this.auth.session(request.cookies?.access_token);
+  async session(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    const current = await this.auth.session(request.cookies?.access_token);
+    if (current.authenticated) return current;
+    if (request.cookies?.refresh_token) {
+      try {
+        const refreshed = await this.auth.refresh(request.cookies.refresh_token);
+        this.setCookies(response, refreshed);
+        return this.auth.session(refreshed.accessToken);
+      } catch {
+        // ignore expired or invalid refresh token
+      }
+    }
+    return current;
   }
 }
 

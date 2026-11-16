@@ -16,6 +16,17 @@ async function refreshSession(): Promise<boolean> {
   return refreshPromise;
 }
 
+async function fetchWithRetry(url: string, options: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, options);
+  } catch {
+    // On iOS Safari / mobile networks, an idle keep-alive socket can be reset
+    // ("TypeError: Load failed"). Retrying once establishes a fresh socket.
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    return fetch(url, options);
+  }
+}
+
 export async function apiFetch(
   pathOrUrl: string,
   init?: RequestInit,
@@ -29,7 +40,7 @@ export async function apiFetch(
     credentials: init?.credentials ?? "include",
   };
 
-  let response = await fetch(url, options);
+  let response = await fetchWithRetry(url, options);
 
   if (
     response.status === 401 &&
@@ -39,7 +50,7 @@ export async function apiFetch(
   ) {
     const refreshed = await refreshSession();
     if (refreshed) {
-      response = await fetch(url, options);
+      response = await fetchWithRetry(url, options);
     }
   }
 

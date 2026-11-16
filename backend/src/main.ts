@@ -31,6 +31,24 @@ function validateEnvironment() {
     throw new Error("JWT_REFRESH_DAYS must be a positive number.");
 }
 
+function buildAllowedOrigins(rawOrigin: string): Set<string> {
+  const origins = new Set<string>();
+  for (const item of rawOrigin.split(",").map((s) => s.trim()).filter(Boolean)) {
+    origins.add(item);
+    try {
+      const url = new URL(item);
+      if (url.hostname.startsWith("www.")) {
+        origins.add(`${url.protocol}//${url.hostname.slice(4)}${url.port ? `:${url.port}` : ""}`);
+      } else if (url.hostname !== "localhost" && !/^\d+\.\d+\.\d+\.\d+$/.test(url.hostname)) {
+        origins.add(`${url.protocol}//www.${url.hostname}${url.port ? `:${url.port}` : ""}`);
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  return origins;
+}
+
 async function bootstrap() {
   validateEnvironment();
   const app = await NestFactory.create(AppModule);
@@ -41,24 +59,26 @@ async function bootstrap() {
   app.setGlobalPrefix("api");
   app.use(helmet());
   app.use(cookieParser());
+  const allowedOrigins = buildAllowedOrigins(process.env.FRONTEND_ORIGIN!);
   app.use((request: Request, response: Response, next: NextFunction) => {
     const origin = request.headers.origin;
-    const allowed = process.env.FRONTEND_ORIGIN!;
-    if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && origin && origin !== allowed) {
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && origin && !allowedOrigins.has(origin)) {
       response.status(403).json({ message: "Origin không được phép." });
       return;
     }
     next();
   });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-  app.enableCors({ origin: process.env.FRONTEND_ORIGIN!, credentials: true });
+  app.enableCors({ origin: [...allowedOrigins], credentials: true });
 
   if (process.env.NODE_ENV !== "production") {
     const config = new DocumentBuilder().setTitle("English Center API").setDescription("MVP API").setVersion("0.1").addCookieAuth("access_token").build();
     SwaggerModule.setup("api/docs", app, SwaggerModule.createDocument(app, config));
   }
 
-  await app.listen(Number(process.env.PORT), "0.0.0.0");
+  const server = await app.listen(Number(process.env.PORT), "0.0.0.0");
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 }
 bootstrap();
 

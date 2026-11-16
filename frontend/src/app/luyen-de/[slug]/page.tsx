@@ -335,6 +335,16 @@ export default function ExamPage() {
         JSON.stringify(answers) !== lastSavedJsonRef.current
       ) {
         void saveDraftNow(true);
+      } else if (
+        document.visibilityState === "visible" &&
+        (JSON.stringify(answers) !== lastSavedJsonRef.current || saveState === "error")
+      ) {
+        void saveDraftNow(false);
+      }
+    };
+    const onOnline = () => {
+      if (JSON.stringify(answers) !== lastSavedJsonRef.current || saveState === "error") {
+        void saveDraftNow(false);
       }
     };
     const onDocumentClickCapture = (event: MouseEvent) => {
@@ -360,15 +370,17 @@ export default function ExamPage() {
 
     window.addEventListener("beforeunload", onBeforeUnload);
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("online", onOnline);
     document.addEventListener("click", onDocumentClickCapture, true);
     window.addEventListener("popstate", onPopState);
     return () => {
       window.removeEventListener("beforeunload", onBeforeUnload);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("online", onOnline);
       document.removeEventListener("click", onDocumentClickCapture, true);
       window.removeEventListener("popstate", onPopState);
     };
-  }, [answers, isExamActive, saveDraftNow]);
+  }, [answers, isExamActive, saveDraftNow, saveState]);
 
   const answered = useMemo(
     () => Object.values(answers).filter((answer) => answer.trim()).length,

@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from "@nestjs/common";
 import {
   AttemptStatus,
@@ -1725,6 +1726,9 @@ export class ContentService {
       hashGuestToken(guestToken) === attempt.guestTokenHash
     )
       return;
+    if (attempt.userId && !userId) {
+      throw new UnauthorizedException("Phiên đăng nhập đã hết hạn, đang tự động làm mới.");
+    }
     throw new ForbiddenException("Bạn không có quyền truy cập bài làm này.");
   }
 
