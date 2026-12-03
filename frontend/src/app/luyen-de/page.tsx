@@ -49,6 +49,8 @@ export default function ExamListPage() {
   const [authenticated, setAuthenticated] = useState(false);
   const [history, setHistory] = useState<AttemptHistory[]>([]);
   const [error, setError] = useState("");
+  const [realtimeNotice, setRealtimeNotice] = useState("");
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -70,7 +72,34 @@ export default function ExamListPage() {
     return () => {
       active = false;
     };
-  }, [level, grade]);
+  }, [level, grade, refreshTick]);
+
+  // Realtime updates when admin publishes or updates an exam
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof EventSource === "undefined") return;
+    const source = new EventSource(`${api}/realtime/public`);
+    source.onmessage = (event) => {
+      try {
+        const parsed = JSON.parse(event.data) as {
+          type?: string;
+          payload?: { title?: string };
+        };
+        if (parsed.type === "EXAM_PUBLISHED" || parsed.type === "EXAM_UPDATED") {
+          setRefreshTick((t) => t + 1);
+          if (parsed.type === "EXAM_PUBLISHED") {
+            setRealtimeNotice(
+              parsed.payload?.title
+                ? `Vừa có đề luyện tập mới: "${parsed.payload.title}"!`
+                : "Danh sách đề luyện tập vừa được cập nhật mới!",
+            );
+          }
+        }
+      } catch {
+        // ignore heartbeat
+      }
+    };
+    return () => source.close();
+  }, []);
 
   useEffect(() => {
     apiFetch(`${api}/auth/session`)
@@ -115,6 +144,21 @@ export default function ExamListPage() {
       />
       <section className="bg-[#f3f6fa] py-14 md:py-18">
         <div className="container-shell">
+          {realtimeNotice && (
+            <div
+              role="status"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800"
+            >
+              <span>✨ {realtimeNotice}</span>
+              <button
+                type="button"
+                onClick={() => setRealtimeNotice("")}
+                className="text-xs font-extrabold underline underline-offset-4"
+              >
+                Ẩn thông báo
+              </button>
+            </div>
+          )}
           <div className="surface-panel flex flex-wrap items-end gap-4 p-4 md:p-5">
             <label className="text-sm font-bold">
               Cấp học

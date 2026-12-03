@@ -10,6 +10,7 @@ import {
   ContentStatus,
   ExamAccess,
   ExtractionProvider,
+  NotificationType,
   Prisma,
   QuestionKind,
   QuestionTaskType,
@@ -31,6 +32,7 @@ import {
   inspectExamSource,
   probeExamSource,
 } from "./question-importer";
+import { parseQuestionTextLayout } from "./pdf-question-parser";
 import { AntivirusService, MalwareDetectedError } from "./antivirus.service";
 import {
   GeminiImportResult,
@@ -41,6 +43,8 @@ import {
   questionSignature,
   snapshotQuestion,
 } from "./recognition-learning";
+import { RealtimeService } from "../realtime/realtime.service";
+import { NotificationsService } from "../notifications/notifications.service";
 
 export type Upload = {
   buffer: Buffer;
@@ -121,7 +125,7 @@ function safeFile(file: Upload, pdfOnly = false) {
 }
 async function save(
   buffer: Uint8Array,
-  extension: "pdf" | "docx" | "xlsx" | "png" | "jpg",
+  extension: "pdf" | "docx" | "xlsx" | "png" | "jpg" | "webp" | "mp3" | "wav" | "ogg" | "m4a",
   folder = "sources",
 ) {
   await mkdir(join(root, folder), { recursive: true });
@@ -342,6 +346,8 @@ export class ContentService {
     private readonly prisma: PrismaService,
     private readonly antivirus: AntivirusService,
     private readonly geminiImport: GeminiImportService,
+    private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private async extractPdfWithGemini(
@@ -1139,7 +1145,7 @@ export class ContentService {
       data: {
         slug: slug(data.title),
         title: data.title.slice(0, 160),
-        summary: (data.summary || "").slice(0, 500),
+        summary: (data.summary || "").slice(0, 12000),
         schoolLevel: data.schoolLevel as SchoolLevel,
         grade: Number(data.grade),
         durationMinutes: duration,
@@ -1185,6 +1191,398 @@ export class ContentService {
     return createExamTemplate();
   }
 
+  private async recalculateExamAttempts(examId: string) {
+    const [exam, attempts] = await Promise.all([
+      this.prisma.exam.findUnique({
+        where: { id: examId },
+        include: { questions: { orderBy: { position: "asc" } } },
+      }),
+      this.prisma.examAttempt.findMany({
+        where: {
+          examId,
+          status: { in: [AttemptStatus.SUBMITTED, AttemptStatus.GRADED] },
+        },
+      }),
+    ]);
+    if (!exam || attempts.length === 0) return;
+    for (const attempt of attempts) {
+      const answers = cleanAnswers(attempt.answers || {});
+      const manual = manualScoresRecord(attempt.manualScores);
+      const score = this.scoreAttempt(
+        exam.questions,
+        answers,
+        manual,
+        exam.showAnswers,
+      );
+      await this.prisma.examAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          earned: score.earned,
+          possible: score.possible,
+          manualEarned: score.manualEarned,
+          manualPossible: score.manualPossible,
+          pending: score.pending,
+          status:
+            score.pending > 0 ? AttemptStatus.SUBMITTED : AttemptStatus.GRADED,
+        },
+      });
+    }
+  }
+
+  async updateExamDetails(
+    examId: string,
+    body: {
+      title?: string;
+      summary?: string;
+      schoolLevel?: string;
+      grade?: number;
+      durationMinutes?: number;
+      showAnswers?: boolean;
+    },
+    userId: string,
+    role: Role,
+  ) {
+    const exam = await this.ownedExam(examId, userId, role);
+    const data: Prisma.ExamUpdateInput = {};
+    if (typeof body.title === "string") {
+      const cleanTitle = body.title.trim();
+      if (cleanTitle.length < 3)
+        throw new BadRequestException("Tên đề cần ít nhất 3 ký tự.");
+      data.title = cleanTitle.slice(0, 160);
+    }
+    if (typeof body.summary === "string") {
+      data.summary = body.summary.trim().slice(0, 12000);
+    }
+    if (body.schoolLevel !== undefined) {
+      if (!Object.values(SchoolLevel).includes(body.schoolLevel as SchoolLevel))
+        throw new BadRequestException("Cấp học không hợp lệ.");
+      data.schoolLevel = body.schoolLevel as SchoolLevel;
+    }
+    if (body.grade !== undefined) {
+      const g = Number(body.grade);
+      if (!Number.isInteger(g) || g < 0 || g > 12)
+        throw new BadRequestException("Khối lớp không hợp lệ.");
+      data.grade = g;
+    }
+    if (body.durationMinutes !== undefined) {
+      const d = Number(body.durationMinutes);
+      if (!Number.isInteger(d) || d < 1 || d > 240)
+        throw new BadRequestException("Thời lượng làm bài cần từ 1 đến 240 phút.");
+      data.durationMinutes = d;
+    }
+    if (typeof body.showAnswers === "boolean") {
+      data.showAnswers = body.showAnswers;
+    }
+    const updated = await this.prisma.exam.update({
+      where: { id: exam.id },
+      data,
+      include: {
+        questions: { orderBy: { position: "asc" } },
+        source: { select: { fileName: true, mimeType: true } },
+      },
+    });
+    this.realtime.invalidatePublicCache("exams:");
+    if (updated.status === ContentStatus.PUBLISHED) {
+      this.realtime.emitPublic("EXAM_UPDATED", { id: updated.id, slug: updated.slug });
+    }
+    return updated;
+  }
+
+  async quickCreateExamFromText(
+    body: {
+      title: string;
+      summary?: string;
+      schoolLevel: string;
+      grade: number;
+      durationMinutes?: number;
+      showAnswers?: boolean;
+      rawText: string;
+      answerText?: string;
+      autoPublish?: boolean;
+    },
+    userId: string,
+    role: Role,
+  ) {
+    if (
+      !body.title?.trim() ||
+      !Object.values(SchoolLevel).includes(body.schoolLevel as SchoolLevel) ||
+      !Number.isInteger(Number(body.grade)) ||
+      Number(body.grade) < 0 ||
+      Number(body.grade) > 12
+    ) {
+      throw new BadRequestException("Thông tin đề chưa hợp lệ.");
+    }
+    const rawText = (body.rawText || "").trim();
+    if (rawText.length < 10) {
+      throw new BadRequestException("Vui lòng dán nội dung câu hỏi hoặc bảng Excel.");
+    }
+    const duration = Number(body.durationMinutes ?? 45);
+    if (!Number.isInteger(duration) || duration < 1 || duration > 240) {
+      throw new BadRequestException("Thời lượng làm bài không hợp lệ.");
+    }
+    const keys = parseKeys(body.answerText || "");
+
+    // Support both raw exam text (Question 1: ... A. ... B. ...) AND tab-separated Excel copy-paste rows
+    let questions: ImportedQuestion[] = [];
+    let warnings: string[] = [];
+    const lines = rawText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const tabLines = lines.filter((l) => l.includes("\t"));
+    if (tabLines.length >= 2 && lines[0].includes("\t")) {
+      const cols = lines[0]
+        .split("\t")
+        .map((c) => c.trim().toLocaleLowerCase("vi"));
+      const hasHeader = cols.some((c) =>
+        ["nội dung", "noi dung", "câu hỏi", "cau hoi", "content", "question"].some(
+          (k) => c.includes(k),
+        ),
+      );
+      const startIdx = hasHeader ? 1 : 0;
+      const contentIdx = hasHeader
+        ? cols.findIndex((c) =>
+            ["nội dung", "noi dung", "câu hỏi", "cau hoi", "content"].some((k) =>
+              c.includes(k),
+            ),
+          )
+        : 0;
+      const sectionIdx = hasHeader
+        ? cols.findIndex((c) => ["phần", "phan", "section", "chủ đề"].some((k) => c.includes(k)))
+        : -1;
+      const aIdx = hasHeader ? cols.findIndex((c) => c === "a" || c.endsWith(" a")) : 1;
+      const bIdx = hasHeader ? cols.findIndex((c) => c === "b" || c.endsWith(" b")) : 2;
+      const cIdx = hasHeader ? cols.findIndex((c) => c === "c" || c.endsWith(" c")) : 3;
+      const dIdx = hasHeader ? cols.findIndex((c) => c === "d" || c.endsWith(" d")) : 4;
+      const ansIdx = hasHeader
+        ? cols.findIndex((c) => ["đáp án", "dap an", "answer", "key"].some((k) => c.includes(k)))
+        : 5;
+
+      for (let i = startIdx; i < lines.length; i++) {
+        const parts = lines[i].split("\t").map((p) => p.trim());
+        const cText = parts[contentIdx >= 0 ? contentIdx : 0] || "";
+        if (!cText) continue;
+        const rawOpts = [
+          aIdx >= 0 ? parts[aIdx] : "",
+          bIdx >= 0 ? parts[bIdx] : "",
+          cIdx >= 0 ? parts[cIdx] : "",
+          dIdx >= 0 ? parts[dIdx] : "",
+        ];
+        const opts = rawOpts
+          .map((v, idx) => {
+            if (!v) return "";
+            const letter = String.fromCharCode(65 + idx);
+            const stripped = v.replace(new RegExp(`^${letter}[.):\\-]\\s*`, "i"), "").trim();
+            return `${letter}. ${stripped || v}`;
+          })
+          .filter(Boolean);
+        const ans = ansIdx >= 0 && parts[ansIdx] ? parts[ansIdx] : undefined;
+        questions.push({
+          position: questions.length + 1,
+          sourceLabel: String(questions.length + 1),
+          section: sectionIdx >= 0 && parts[sectionIdx] ? parts[sectionIdx] : null,
+          content: cText,
+          options: opts,
+          kind: opts.length >= 2 ? QuestionKind.SINGLE_CHOICE : QuestionKind.SHORT_TEXT,
+          answer: ans
+            ? ans.match(/^([A-H])(?:\b|[.):-])/i)?.[1]?.toUpperCase() || ans
+            : null,
+          points: 1,
+          sourcePage: 1,
+          recognitionConfidence: 1,
+          reviewFlags: [],
+          sourceBounds: null,
+        });
+      }
+    }
+
+    if (questions.length === 0) {
+      const parsed = parseQuestionTextLayout(rawText, 1);
+      questions = parsed.questions;
+      warnings = parsed.warnings;
+    }
+
+    if (questions.length === 0) {
+      throw new BadRequestException(
+        "Không nhận diện được câu hỏi nào từ văn bản đã dán. Hãy đảm bảo mỗi câu bắt đầu bằng 'Câu 1:', 'Question 1:' hoặc '1.' kèm các phương án A. B. C. D.",
+      );
+    }
+
+    // Create a lightweight virtual PDF source so schema relation is satisfied cleanly
+    const pdfDoc = await PDFDocument.create();
+    pdfDoc.addPage([595, 842]);
+    const pdfBytes = Buffer.from(await pdfDoc.save());
+    const fileKey = await save(pdfBytes, "pdf", "sources");
+    const checksum = createHash("sha256").update(rawText).digest("hex");
+
+    const source = await this.prisma.examSource.create({
+      data: {
+        fileKey,
+        fileName: `${slug(body.title)}.txt`,
+        mimeType: "text/plain",
+        pageCount: 1,
+        sizeBytes: Buffer.byteLength(rawText, "utf8"),
+        checksum,
+        status: SourceImportStatus.READY,
+        progress: 100,
+        statusMessage: "Tạo nhanh từ văn bản",
+        importDraft: questions as unknown as Prisma.InputJsonValue,
+        importWarnings: warnings as Prisma.InputJsonValue,
+        processedAt: new Date(),
+        uploadedById: userId,
+      },
+    });
+
+    const questionData = questions.slice(0, 500).map((q, idx) => {
+      const pos = idx + 1;
+      return {
+        position: pos,
+        sourceLabel: q.sourceLabel || String(pos),
+        section: q.section || null,
+        content: q.content.slice(0, 8000),
+        options: (q.options || []) as Prisma.InputJsonValue,
+        interactionData: q.interactionData
+          ? (q.interactionData as Prisma.InputJsonValue)
+          : Prisma.JsonNull,
+        kind: q.kind || QuestionKind.SINGLE_CHOICE,
+        taskType: q.taskType || QuestionTaskType.GENERAL,
+        sourcePage: 1,
+        recognitionConfidence: 1,
+        recognitionProvider: ExtractionProvider.MANUAL,
+        reviewFlags: [] as Prisma.InputJsonValue,
+        sourceBounds: Prisma.JsonNull,
+        answer: keys.get(pos) || q.answer || null,
+        points: q.points || 1,
+        reviewedAt: new Date(),
+      };
+    });
+
+    const targetStatus =
+      body.autoPublish && role === Role.ADMIN
+        ? ContentStatus.PUBLISHED
+        : ContentStatus.DRAFT;
+
+    return this.prisma.exam.create({
+      data: {
+        slug: slug(body.title),
+        title: body.title.trim().slice(0, 160),
+        summary: (body.summary || "").trim().slice(0, 12000),
+        schoolLevel: body.schoolLevel as SchoolLevel,
+        grade: Number(body.grade),
+        durationMinutes: duration,
+        showAnswers: body.showAnswers !== false,
+        status: targetStatus,
+        sourceId: source.id,
+        startPage: 1,
+        endPage: 1,
+        fileKey,
+        createdById: userId,
+        extractedAt: new Date(),
+        extractionWarnings: warnings as Prisma.InputJsonValue,
+        extractionStatus: SourceImportStatus.READY,
+        extractionProgress: 100,
+        extractionError: null,
+        questions: {
+          create: questionData,
+        },
+      },
+      include: {
+        questions: { orderBy: { position: "asc" } },
+        source: { select: { fileName: true, mimeType: true } },
+      },
+    });
+  }
+
+  async uploadQuestionMedia(file: Upload, userId: string) {
+    if (!file || !file.buffer?.length) {
+      throw new BadRequestException("Chưa chọn tệp hình ảnh hoặc âm thanh.");
+    }
+    await this.assertStorageQuota(userId, file.size);
+    await this.antivirus.scan(file.buffer);
+    const name = file.originalname.toLowerCase();
+    const isPng = file.buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const isJpg = file.buffer[0] === 0xff && file.buffer[1] === 0xd8 && file.buffer[2] === 0xff;
+    const isWebp =
+      file.buffer.subarray(0, 4).toString() === "RIFF" &&
+      file.buffer.subarray(8, 12).toString() === "WEBP";
+    const isMp3 =
+      file.buffer.subarray(0, 3).toString() === "ID3" ||
+      (file.buffer[0] === 0xff && (file.buffer[1] & 0xe0) === 0xe0) ||
+      name.endsWith(".mp3");
+    const isWav =
+      file.buffer.subarray(0, 4).toString() === "RIFF" &&
+      file.buffer.subarray(8, 12).toString() === "WAVE";
+    const isOgg = file.buffer.subarray(0, 4).toString() === "OggS";
+    const isM4a =
+      file.buffer.subarray(4, 8).toString() === "ftyp" || name.endsWith(".m4a");
+
+    let ext: "png" | "jpg" | "webp" | "wav" | "ogg" | "m4a" | "mp3" = "png";
+    let mediaType: "image" | "audio" = "image";
+    if (isPng) {
+      ext = "png";
+      mediaType = "image";
+    } else if (isJpg) {
+      ext = "jpg";
+      mediaType = "image";
+    } else if (isWebp) {
+      ext = "webp";
+      mediaType = "image";
+    } else if (isWav) {
+      ext = "wav";
+      mediaType = "audio";
+    } else if (isOgg) {
+      ext = "ogg";
+      mediaType = "audio";
+    } else if (isM4a && !isPng && !isJpg) {
+      ext = "m4a";
+      mediaType = "audio";
+    } else if (isMp3) {
+      ext = "mp3";
+      mediaType = "audio";
+    } else {
+      throw new BadRequestException(
+        "Chỉ hỗ trợ hình ảnh (PNG, JPG, WEBP) hoặc âm thanh (MP3, WAV, M4A, OGG).",
+      );
+    }
+
+    const fileKey = await save(file.buffer, ext, "media");
+    const fileName = fileKey.replace(/^media\//, "");
+    const url = `/api/public-content/question-media/${encodeURIComponent(fileName)}`;
+    const markdown =
+      mediaType === "audio"
+        ? `![Audio](${url})`
+        : `![Hình minh họa](${url})`;
+    return {
+      url,
+      fileName,
+      mediaType,
+      markdown,
+    };
+  }
+
+  async questionMediaFile(fileName: string) {
+    const cleanName = fileName.replace(/[^a-zA-Z0-9._-]/g, "");
+    if (!cleanName) throw new NotFoundException();
+    const fullPath = safeFilePath(`media/${cleanName}`);
+    await access(fullPath).catch(() => {
+      throw new NotFoundException("Không tìm thấy tệp phương tiện.");
+    });
+    const ext = cleanName.split(".").pop()?.toLowerCase() || "";
+    const mimeMap: Record<string, string> = {
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      webp: "image/webp",
+      mp3: "audio/mpeg",
+      wav: "audio/wav",
+      m4a: "audio/mp4",
+      ogg: "audio/ogg",
+    };
+    return {
+      fullPath,
+      stream: createReadStream(fullPath),
+      mime: mimeMap[ext] || "application/octet-stream",
+      name: cleanName,
+    };
+  }
+
   async updateKeys(
     examId: string,
     answerText: string,
@@ -1192,8 +1590,6 @@ export class ContentService {
     role: Role,
   ) {
     const exam = await this.ownedExam(examId, userId, role);
-    if (exam.status === ContentStatus.PUBLISHED)
-      throw new BadRequestException("Đưa đề về bản nháp trước khi sửa đáp án.");
     if (exam.extractionStatus === SourceImportStatus.QUEUED || exam.extractionStatus === SourceImportStatus.PROCESSING)
       throw new BadRequestException("Đề đang được trích xuất; hãy đợi hoàn tất trước khi sửa.");
     const keys = parseKeys(answerText);
@@ -1221,6 +1617,7 @@ export class ContentService {
         }),
       ),
     ]);
+    await this.recalculateExamAttempts(examId);
     return this.prisma.exam.findUnique({
       where: { id: examId },
       include: { questions: { orderBy: { position: "asc" } } },
@@ -1248,8 +1645,6 @@ export class ContentService {
     role: Role,
   ) {
     const exam = await this.ownedExam(examId, userId, role);
-    if (exam.status === ContentStatus.PUBLISHED)
-      throw new BadRequestException("Đưa đề về bản nháp trước khi sửa câu.");
     if (exam.extractionStatus === SourceImportStatus.QUEUED || exam.extractionStatus === SourceImportStatus.PROCESSING)
       throw new BadRequestException("Đề đang được trích xuất; hãy đợi hoàn tất trước khi sửa.");
     const position = Number(body.position),
@@ -1269,7 +1664,7 @@ export class ContentService {
       where: { examId_position: { examId, position } },
     });
     const interactionData = cleanInteractionData(body.interactionData);
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const saved = await tx.examQuestion.upsert({
         where: { examId_position: { examId, position } },
         update: {
@@ -1345,14 +1740,12 @@ export class ContentService {
       }
       return saved;
     });
+    await this.recalculateExamAttempts(examId);
+    return result;
   }
 
   async extractExamQuestions(examId: string, userId: string, role: Role) {
     const exam = await this.ownedExam(examId, userId, role);
-    if (exam.status === ContentStatus.PUBLISHED)
-      throw new BadRequestException(
-        "Đưa đề về bản nháp trước khi trích xuất lại câu hỏi.",
-      );
     const source = await this.prisma.examSource.findUnique({
       where: { id: exam.sourceId },
     });
@@ -1379,8 +1772,6 @@ export class ContentService {
 
   async confirmTrustedQuestions(examId: string, userId: string, role: Role) {
     const exam = await this.ownedExam(examId, userId, role);
-    if (exam.status === ContentStatus.PUBLISHED)
-      throw new BadRequestException("Đưa đề về bản nháp trước khi xác nhận câu hỏi.");
     if (
       exam.extractionStatus === SourceImportStatus.QUEUED ||
       exam.extractionStatus === SourceImportStatus.PROCESSING
@@ -1409,14 +1800,12 @@ export class ContentService {
     if (!Number.isInteger(position) || position < 1 || position > 500)
       throw new BadRequestException("Vị trí câu hỏi không hợp lệ.");
     const exam = await this.ownedExam(examId, userId, role);
-    if (exam.status === ContentStatus.PUBLISHED)
-      throw new BadRequestException("Đưa đề về bản nháp trước khi sửa câu.");
     if (exam.extractionStatus === SourceImportStatus.QUEUED || exam.extractionStatus === SourceImportStatus.PROCESSING)
       throw new BadRequestException("Đề đang được trích xuất; hãy đợi hoàn tất trước khi sửa.");
     const existing = await this.prisma.examQuestion.findUnique({
       where: { examId_position: { examId, position } },
     });
-    return this.prisma.$transaction(async (tx) => {
+    const deleted = await this.prisma.$transaction(async (tx) => {
       if (existing?.sourcePage) {
         const previous = await tx.recognitionCorrection.findFirst({
           where: { examId, questionPosition: position },
@@ -1448,6 +1837,8 @@ export class ContentService {
       }
       return tx.examQuestion.deleteMany({ where: { examId, position } });
     });
+    await this.recalculateExamAttempts(examId);
+    return deleted;
   }
 
   async recognitionLearningStats(userId: string, role: Role) {
@@ -1513,9 +1904,26 @@ export class ContentService {
       if (!count)
         throw new BadRequestException("Cần ít nhất một câu hỏi để xuất bản.");
     }
-    if (exam.status === ContentStatus.PUBLISHED && role !== Role.ADMIN)
-      throw new ForbiddenException();
-    return this.prisma.exam.update({ where: { id }, data: { status } });
+    const updated = await this.prisma.exam.update({ where: { id }, data: { status } });
+    this.realtime.invalidatePublicCache("exams:");
+    if (status === ContentStatus.PUBLISHED) {
+      this.realtime.emitPublic("EXAM_PUBLISHED", {
+        id: updated.id,
+        slug: updated.slug,
+        title: updated.title,
+        grade: updated.grade,
+        schoolLevel: updated.schoolLevel,
+      });
+      void this.notifications.notifyAllStudents({
+        type: NotificationType.NEW_EXAM,
+        title: "Đề luyện tập mới vừa được xuất bản",
+        message: `Đề "${updated.title}" đã sẵn sàng. Vào luyện ngay!`,
+        link: `/luyen-de/${updated.slug}`,
+      }).catch(() => {});
+    } else if (exam.status === ContentStatus.PUBLISHED) {
+      this.realtime.emitPublic("EXAM_UPDATED", { id: updated.id, slug: updated.slug });
+    }
+    return updated;
   }
 
   async setExamAnswerVisibility(
@@ -1525,10 +1933,12 @@ export class ContentService {
     role: Role,
   ) {
     await this.ownedExam(id, userId, role);
-    return this.prisma.exam.update({
+    const updated = await this.prisma.exam.update({
       where: { id },
       data: { showAnswers: Boolean(showAnswers) },
     });
+    this.realtime.invalidatePublicCache("exams:");
+    return updated;
   }
 
   private async ownedExam(id: string, userId: string, role: Role) {
@@ -1543,6 +1953,10 @@ export class ContentService {
   }
 
   async publicExams(level?: SchoolLevel, grade?: number) {
+    const cacheKey = `exams:list:${level || "ALL"}:${grade ?? "ALL"}`;
+    const cached = this.realtime.getPublicCache<unknown[]>(cacheKey);
+    if (cached) return cached;
+
     const items = await this.prisma.exam.findMany({
       where: {
         status: ContentStatus.PUBLISHED,
@@ -1568,15 +1982,21 @@ export class ContentService {
       orderBy: { createdAt: "desc" },
       take: 200,
     });
-    return items.map((exam) => ({
+    const result = items.map((exam) => ({
       ...exam,
       source: {
         ...exam.source,
         fileName: normalizeOriginalFilename(exam.source.fileName),
       },
     }));
+    this.realtime.setPublicCache(cacheKey, result, 15_000);
+    return result;
   }
   async publicExam(slugValue: string) {
+    const cacheKey = `exams:slug:${slugValue}`;
+    const cached = this.realtime.getPublicCache<Record<string, unknown>>(cacheKey);
+    if (cached) return cached;
+
     const exam = await this.prisma.exam.findFirst({
       where: {
         slug: slugValue,
@@ -1611,13 +2031,15 @@ export class ContentService {
       },
     });
     if (!exam) throw new NotFoundException();
-    return {
+    const result = {
       ...exam,
       source: {
         ...exam.source,
         fileName: normalizeOriginalFilename(exam.source.fileName),
       },
     };
+    this.realtime.setPublicCache(cacheKey, result, 15_000);
+    return result;
   }
   async examFile(id: string, userId?: string, role?: Role) {
     const exam = await this.prisma.exam.findUnique({
@@ -1938,7 +2360,12 @@ export class ContentService {
     userId?: string,
     guestToken?: string,
   ) {
-    const exam = await this.publicExamWithQuestions(examId);
+    // Lightweight query: only fetch durationMinutes instead of joining all questions
+    const exam = await this.prisma.exam.findFirst({
+      where: { id: examId, status: ContentStatus.PUBLISHED, access: ExamAccess.PUBLIC },
+      select: { id: true, durationMinutes: true },
+    });
+    if (!exam) throw new NotFoundException();
     const attempt = await this.prisma.examAttempt.findFirst({
       where: { id: attemptId, examId },
     });
@@ -2308,7 +2735,7 @@ export class ContentService {
     }
     const answers = cleanAnswers(attempt.answers);
     const result = this.scoreAttempt(attempt.exam.questions, answers, scores);
-    return this.prisma.examAttempt.update({
+    const updated = await this.prisma.examAttempt.update({
       where: { id: attemptId },
       data: {
         manualScores: scores as Prisma.InputJsonValue,
@@ -2322,6 +2749,24 @@ export class ContentService {
         gradedAt: result.pending > 0 ? null : new Date(),
       },
     });
+    if (attempt.userId) {
+      const totalEarned = updated.earned + updated.manualEarned;
+      const totalPossible = updated.possible + updated.manualPossible;
+      this.realtime.emitToUser(attempt.userId, "ATTEMPT_GRADED", {
+        attemptId: updated.id,
+        examTitle: attempt.exam.title,
+        examSlug: attempt.exam.slug,
+        earned: totalEarned,
+        possible: totalPossible,
+      });
+      void this.notifications.notifyUser(attempt.userId, {
+        type: NotificationType.EXAM_GRADED,
+        title: "Bài làm đã được giáo viên chấm điểm",
+        message: `Đề "${attempt.exam.title}": ${totalEarned}/${totalPossible} điểm.${updated.teacherFeedback ? ` Nhận xét: ${updated.teacherFeedback.slice(0, 120)}` : ""}`,
+        link: `/luyen-de/${attempt.exam.slug}?attemptId=${encodeURIComponent(updated.id)}`,
+      }).catch(() => {});
+    }
+    return updated;
   }
 
   async history(userId: string) {
@@ -2496,7 +2941,7 @@ export class ContentService {
       throw new ForbiddenException();
     if (status === ContentStatus.PUBLISHED && role !== Role.ADMIN)
       throw new ForbiddenException();
-    return this.prisma.material.update({
+    const updated = await this.prisma.material.update({
       where: { id },
       data: {
         status,
@@ -2504,6 +2949,14 @@ export class ContentService {
         publishedAt: status === ContentStatus.PUBLISHED ? new Date() : null,
       },
     });
+    if (status === ContentStatus.PUBLISHED) {
+      this.realtime.emitPublic("MATERIAL_PUBLISHED", {
+        id: updated.id,
+        slug: updated.slug,
+        title: updated.title,
+      });
+    }
+    return updated;
   }
   async publicMaterials(level?: SchoolLevel, grade?: number) {
     const items = await this.prisma.material.findMany({

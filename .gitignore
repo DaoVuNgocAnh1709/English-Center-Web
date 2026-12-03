@@ -16,4 +16,5 @@ playwright-report/
 !frontend/public/
 !frontend/public/**
 .DS_Store
-
+docs/
+.history/

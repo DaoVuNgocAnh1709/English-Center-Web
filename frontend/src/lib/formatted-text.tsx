@@ -1,7 +1,7 @@
 import React from "react";
 
 const tokenPattern =
-  /(!\[[^\]]*\]\((?:https?:\/\/[^\s)]+|\/[^\s)]+)\)|__[^\s_](?:[^_\n]{0,78}?[^\s_])?__|<u>[\s\S]{1,120}?<\/u>|\*\*[^\s*](?:[^*\n]{0,120}?[^\s*])?\*\*|<(?:b|strong)>[\s\S]{1,120}?<\/(?:b|strong)>)/gi;
+  /(!?\[[^\]]*\]\((?:https?:\/\/[^\s)]+|\/[^\s)]+)\)|__[^\s_](?:[^_\n]{0,78}?[^\s_])?__|<u>[\s\S]{1,120}?<\/u>|\*\*[^\s*](?:[^*\n]{0,120}?[^\s*])?\*\*|<(?:b|strong)>[\s\S]{1,120}?<\/(?:b|strong)>)/gi;
 
 export function renderFormattedText(text: string | null | undefined): React.ReactNode {
   if (!text) return "";
@@ -9,10 +9,36 @@ export function renderFormattedText(text: string | null | undefined): React.Reac
   if (parts.length === 1) return text;
   return parts.map((part, index) => {
     if (!part) return null;
-    const imgMatch = part.match(/^!\[(.*?)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)$/i);
-    if (imgMatch) {
-      const alt = imgMatch[1] || "Hình minh họa câu hỏi";
-      const src = imgMatch[2];
+    const mediaMatch = part.match(/^(!?)\[(.*?)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)$/i);
+    if (mediaMatch) {
+      const isBang = mediaMatch[1] === "!";
+      const label = mediaMatch[2] || "Hình minh họa câu hỏi";
+      const src = mediaMatch[3];
+      const isAudio =
+        /^audio\b|nghe|발음|listening/i.test(label.trim()) ||
+        /\.(?:mp3|wav|m4a|ogg|aac)(?:\?.*)?$/i.test(src);
+      if (isAudio) {
+        return (
+          <span
+            key={index}
+            className="my-3 block rounded-xl border border-blue-200 bg-blue-50/70 p-3 shadow-sm max-w-xl"
+          >
+            <span className="mb-1.5 block text-xs font-bold text-[#092b4c]">
+              🎧 {label && !/^audio$/i.test(label) ? label : "File nghe (Audio)"}
+            </span>
+            <audio
+              controls
+              preload="metadata"
+              src={src}
+              className="h-10 w-full"
+            />
+          </span>
+        );
+      }
+      if (!isBang) {
+        return <React.Fragment key={index}>{part}</React.Fragment>;
+      }
+      const alt = label;
       return (
         <span
           key={index}
@@ -172,13 +198,29 @@ export function enrichPronunciationOptions(
   return options;
 }
 
+export function formatArrangementPrompt(value: string): string {
+  if (!value) return "";
+  const hasLowerItems =
+    /(?:^|[\s\n])a[.)]\s+\S[\s\S]*?(?:^|[\s\n])b[.)]\s+\S[\s\S]*?(?:^|[\s\n])c[.)]\s+\S/.test(
+      value,
+    );
+  if (!hasLowerItems) return value;
+  return value
+    .replace(/(?:^|\s+)([a-f][.)]\s+)/g, (full, marker, offset) =>
+      offset === 0 ? marker : `\n${marker}`,
+    )
+    .replace(/\s+(Sincerely,|Best regards,|Yours faithfully,|Yours sincerely,)/gi, "\n$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function cleanQuestionPrompt(
   content: string | null | undefined,
   section: string | null | undefined,
   taskType?: string | null,
   position?: number,
 ): string {
-  const rawContent = (content || "").trim();
+  const rawContent = formatArrangementPrompt((content || "").trim());
   const rawSection = (section || "").trim();
   const norm = (value: string) =>
     value
@@ -203,6 +245,9 @@ export function cleanQuestionPrompt(
       return "Chọn từ hoặc cụm từ đồng nghĩa với phần được nhấn mạnh.";
     case "ANTONYM":
       return "Chọn từ hoặc cụm từ trái nghĩa với phần được nhấn mạnh.";
+    case "CLOZE":
+    case "GAP_FILL":
+      return `Chọn phương án đúng cho chỗ trống (${position || ""}):`;
     default:
       return rawSection ? "Chọn phương án đúng cho câu hỏi dưới đây:" : `Câu ${position || ""}`;
   }

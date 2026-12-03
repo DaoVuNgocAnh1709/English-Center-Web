@@ -9,7 +9,8 @@ import { PortalModule } from "./portal/portal.module";
 import { AdminModule } from "./admin/admin.module";
 import { StaffModule } from "./staff/staff.module";
 import { ContentModule } from "./content/content.module";
+import { RealtimeModule } from "./realtime/realtime.module";
 
-@Module({ imports: [PrismaModule, AuthModule, CoursesModule, LeadsModule, LibraryModule, PortalModule, AdminModule, StaffModule, ContentModule], controllers: [HealthController] })
+@Module({ imports: [PrismaModule, RealtimeModule, AuthModule, CoursesModule, LeadsModule, LibraryModule, PortalModule, AdminModule, StaffModule, ContentModule], controllers: [HealthController] })
 export class AppModule {}
 

@@ -4,7 +4,12 @@ import { ArrowLeft } from "lucide-react";
 
 export const metadata = { title: "Đăng nhập" };
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ reason?: string }>;
+}) {
+  const { reason } = await searchParams;
   return (
     <section className="min-h-screen bg-white lg:grid lg:grid-cols-[.8fr_1.2fr]">
         <div className="flex flex-col bg-[#082f55] p-8 text-white md:p-14 lg:min-h-screen lg:p-16">
@@ -31,8 +36,14 @@ export default function LoginPage() {
           <p className="mb-8 mt-2 text-sm text-slate-500">
             Sử dụng email và mật khẩu do trung tâm cung cấp.
           </p>
-          <LoginForm />
-          <p className="mt-8 text-xs leading-5 text-slate-500">Tài khoản được trung tâm cấp theo đúng vai trò học viên, giáo viên hoặc quản trị viên.</p>
+          <LoginForm reason={reason} />
+          <p className="mt-6 text-center text-sm text-slate-600">
+            Chưa có tài khoản học viên?{" "}
+            <Link href="/dang-ky" className="font-bold text-[#123d68] underline underline-offset-4">
+              Đăng ký ngay
+            </Link>
+          </p>
+          <p className="mt-5 text-xs leading-5 text-slate-500">Mỗi tài khoản chỉ duy trì đăng nhập trên 1 thiết bị tại một thời điểm để đảm bảo bảo mật.</p>
           </div>
         </div>
     </section>

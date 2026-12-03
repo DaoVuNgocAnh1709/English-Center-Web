@@ -86,6 +86,40 @@ type StartResponse = Attempt & {
 
 const api = process.env.NEXT_PUBLIC_API_URL || "/api";
 
+function parseExamSummaryMeta(rawSummary: string | null | undefined): {
+  cleanSummary: string;
+  audioUrl: string | null;
+  transcript: string | null;
+} {
+  let text = (rawSummary || "").trim();
+  let audioUrl: string | null = null;
+  let transcript: string | null = null;
+
+  const audioMatch = text.match(/!?\[Audio\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/i);
+  if (audioMatch) {
+    audioUrl = audioMatch[1];
+    text = text.replace(audioMatch[0], "").trim();
+  }
+
+  const tagTranscript = text.match(/\[TRANSCRIPT\]([\s\S]*?)(?:\[\/TRANSCRIPT\]|$)/i);
+  if (tagTranscript) {
+    transcript = tagTranscript[1].trim();
+    text = text.replace(tagTranscript[0], "").trim();
+  } else {
+    const labelTranscript = text.match(/(?:^|\n)(?:Transcript|Lời thoại bài nghe)\s*:\s*([\s\S]+)$/i);
+    if (labelTranscript) {
+      transcript = labelTranscript[1].trim();
+      text = text.slice(0, labelTranscript.index).trim();
+    }
+  }
+
+  return {
+    cleanSummary: text,
+    audioUrl,
+    transcript,
+  };
+}
+
 const taskTypeLabels: Record<string, string> = {
   PRONUNCIATION: "Phát âm", STRESS: "Trọng âm", VOCABULARY: "Từ vựng",
   SYNONYM: "Từ đồng nghĩa", ANTONYM: "Từ trái nghĩa", PHRASAL_VERB: "Cụm động từ",
@@ -136,8 +170,25 @@ export default function ExamPage() {
       fallbackGuestToken?: string,
     ) => {
       const resolvedToken = data.guestToken || fallbackGuestToken;
-      const initialAnswers = data.answers || {};
-      lastSavedJsonRef.current = JSON.stringify(initialAnswers);
+      const serverAnswers = data.answers || {};
+      const draftBackupKey = `brightpath-draft-answers-${data.attemptId}`;
+      let mergedAnswers = serverAnswers;
+      if (data.status === "DRAFT" && !data.result) {
+        try {
+          const rawBackup = window.localStorage.getItem(draftBackupKey);
+          if (rawBackup) {
+            const parsedBackup = JSON.parse(rawBackup) as Record<string, string>;
+            if (parsedBackup && typeof parsedBackup === "object") {
+              mergedAnswers = { ...serverAnswers, ...parsedBackup };
+            }
+          }
+        } catch {
+          // ignore invalid local backup
+        }
+      } else {
+        window.localStorage.removeItem(draftBackupKey);
+      }
+      lastSavedJsonRef.current = JSON.stringify(serverAnswers);
       autoSubmittingRef.current = false;
       setAttempt({
         attemptId: data.attemptId,
@@ -146,7 +197,7 @@ export default function ExamPage() {
         status: data.status,
         startedAt: data.startedAt,
       });
-      setAnswers(initialAnswers);
+      setAnswers(mergedAnswers);
       setResult(data.result || null);
       setTeacherFeedback(data.teacherFeedback || "");
       if (data.autoSubmittedExpired) {
@@ -290,6 +341,11 @@ export default function ExamPage() {
             }),
           },
         );
+        if (response.status === 401 && authenticated) {
+          allowExitRef.current = true;
+          window.location.href = "/dang-nhap?reason=session_replaced";
+          return false;
+        }
         if (!response.ok) throw new Error();
         const body = (await response.json().catch(() => null)) as {
           remainingSeconds?: number;
@@ -307,17 +363,25 @@ export default function ExamPage() {
         return false;
       }
     },
-    [answers, attempt, exam, result, saveState],
+    [answers, attempt, authenticated, exam, result, saveState],
   );
 
   useEffect(() => {
-    if (!isExamActive) return;
+    if (!isExamActive || !attempt) return;
+    try {
+      window.localStorage.setItem(
+        `brightpath-draft-answers-${attempt.attemptId}`,
+        JSON.stringify(answers),
+      );
+    } catch {
+      // ignore storage quota errors
+    }
     if (JSON.stringify(answers) === lastSavedJsonRef.current) return;
     const timer = window.setTimeout(() => {
       void saveDraftNow(false);
-    }, 700);
+    }, 300);
     return () => window.clearTimeout(timer);
-  }, [answers, isExamActive, saveDraftNow]);
+  }, [answers, attempt, isExamActive, saveDraftNow]);
 
   useEffect(() => {
     if (!isExamActive) return;
@@ -574,12 +638,14 @@ export default function ExamPage() {
             {error}
           </p>
         )}
-        {exam && (
+        {exam && (() => {
+          const summaryMeta = parseExamSummaryMeta(exam.summary);
+          return (
           <>
             {!result && (
               <div className="mt-5 rounded-2xl bg-[#0b3157] p-6 text-white md:p-8">
                 <div className="flex flex-wrap items-start justify-between gap-5">
-                  <div>
+                  <div className="w-full">
                     <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-white/60">
                       <Clock3 size={14} /> {gradeLabel(exam.grade)} ·{" "}
                       {exam.durationMinutes} phút · {exam.questions.length} câu
@@ -588,12 +654,44 @@ export default function ExamPage() {
                       {exam.title}
                     </h1>
                     <p className="mt-2 max-w-3xl text-sm leading-6 text-white/70">
-                      {exam.summary ||
+                      {summaryMeta.cleanSummary ||
                         "Làm từng câu trực tiếp trên web, tự động lưu tiến độ và nộp bài để nhận kết quả ngay."}
                     </p>
                   </div>
                 </div>
               </div>
+            )}
+
+            {summaryMeta.audioUrl && (
+              <div className="sticky top-16 z-20 mt-4 rounded-2xl border border-blue-200 bg-white/95 p-4 shadow-md backdrop-blur">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-[#123d68]">
+                      🎧 Audio bài nghe (Listening)
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Thanh phát âm thanh cố định — bạn có thể vừa nghe vừa cuộn xuống làm câu hỏi.
+                    </p>
+                  </div>
+                  <audio
+                    controls
+                    preload="metadata"
+                    src={summaryMeta.audioUrl}
+                    className="h-10 w-full max-w-md"
+                  />
+                </div>
+              </div>
+            )}
+
+            {attempt && result && summaryMeta.transcript && result.showAnswers !== false && (
+              <details className="mt-4 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5">
+                <summary className="cursor-pointer text-sm font-extrabold text-[#092b4c]">
+                  📝 Xem Transcript (Lời thoại bài nghe)
+                </summary>
+                <div className="mt-3 whitespace-pre-wrap rounded-xl bg-white p-4 text-sm leading-7 text-slate-700 border border-indigo-100">
+                  {summaryMeta.transcript}
+                </div>
+              </details>
             )}
 
             {!attempt && (
@@ -816,7 +914,8 @@ export default function ExamPage() {
               />
             )}
           </>
-        )}
+          );
+        })()}
       </div>
     </section>
   );

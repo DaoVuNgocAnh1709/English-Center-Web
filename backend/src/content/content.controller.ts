@@ -26,6 +26,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { ContentService, Upload } from "./content.service";
 import { JwtService } from "@nestjs/jwt";
 import { Req } from "@nestjs/common";
+import { RealtimeService } from "../realtime/realtime.service";
 
 function validLevel(value?: string): SchoolLevel | undefined {
   if (!value) return undefined;
@@ -138,6 +139,48 @@ export class StaffContentController {
     @CurrentUser() user: AccessPayload,
   ) {
     return this.service.createExam(body, user.sub, user.role);
+  }
+  @Post("exams/quick-import") quickImportExam(
+    @Body()
+    body: {
+      title: string;
+      summary?: string;
+      schoolLevel: string;
+      grade: number;
+      durationMinutes?: number;
+      showAnswers?: boolean;
+      rawText: string;
+      answerText?: string;
+      autoPublish?: boolean;
+    },
+    @CurrentUser() user: AccessPayload,
+  ) {
+    return this.service.quickCreateExamFromText(body, user.sub, user.role);
+  }
+  @Patch("exams/:id") updateExam(
+    @Param("id") id: string,
+    @Body()
+    body: {
+      title?: string;
+      summary?: string;
+      schoolLevel?: string;
+      grade?: number;
+      durationMinutes?: number;
+      showAnswers?: boolean;
+    },
+    @CurrentUser() user: AccessPayload,
+  ) {
+    return this.service.updateExamDetails(id, body, user.sub, user.role);
+  }
+  @Post("question-media")
+  @UseInterceptors(
+    FileInterceptor("file", { limits: { fileSize: 25 * 1024 * 1024 } }),
+  )
+  uploadQuestionMedia(
+    @UploadedFile() file: Upload,
+    @CurrentUser() user: AccessPayload,
+  ) {
+    return this.service.uploadQuestionMedia(file, user.sub);
   }
   @Patch("exams/:id/answer-visibility") examAnswerVisibility(
     @Param("id") id: string,
@@ -283,6 +326,7 @@ export class PublicContentController {
     private readonly service: ContentService,
     private readonly jwt: JwtService,
     private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeService,
   ) {}
   private async userId(req: Request) {
     const cookie = req.cookies?.access_token;
@@ -292,13 +336,31 @@ export class PublicContentController {
         secret: process.env.JWT_ACCESS_SECRET!,
       });
       if (payload.sessionId) {
+        const cached = this.realtime.getCachedSession(payload.sessionId);
+        if (cached && cached.userId === payload.sub) {
+          return cached.userId;
+        }
         const session = await this.prisma.refreshSession.findUnique({
           where: { id: payload.sessionId },
           select: { revokedAt: true, expiresAt: true },
         });
         if (!session || session.revokedAt || session.expiresAt < new Date()) {
+          this.realtime.invalidateSession(payload.sessionId);
           return undefined;
         }
+        const user = await this.prisma.user.findUnique({
+          where: { id: payload.sub },
+          select: { id: true, email: true, role: true, isActive: true },
+        });
+        if (!user?.isActive) return undefined;
+        this.realtime.setCachedSession({
+          sessionId: payload.sessionId,
+          userId: user.id,
+          email: user.email,
+          role: user.role,
+          expiresAtMs: session.expiresAt.getTime(),
+        });
+        return user.id;
       }
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
@@ -331,6 +393,18 @@ export class PublicContentController {
           ? "inline"
           : `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
       );
+    file.stream.pipe(res);
+  }
+  @Get("question-media/:fileName") async questionMedia(
+    @Param("fileName") fileName: string,
+    @Res() res: Response,
+  ) {
+    const file = await this.service.questionMediaFile(fileName);
+    res
+      .type(file.mime)
+      .setHeader("Cache-Control", "public, max-age=86400")
+      .setHeader("Accept-Ranges", "bytes")
+      .setHeader("Content-Disposition", "inline");
     file.stream.pipe(res);
   }
   @Post("exams/:id/attempts/start") startAttempt(

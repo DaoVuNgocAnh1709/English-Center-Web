@@ -38,7 +38,7 @@ test("matching and ordering questions support touch-friendly interactions", asyn
 
   await page.getByRole("button", { name: "Đưa mục 2 lên" }).click();
   await expect(page.locator("#question-2 li").first()).toContainText("Mix the clay");
-  await expect(page.getByText("Đã trả lời 2/2 câu")).toBeVisible();
+  await expect(page.getByText("Đã làm 2/2 câu")).toBeVisible();
 });
 
 test("public exam page shows filters and does not expose answer keys", async ({
@@ -348,6 +348,21 @@ test("teacher dashboard analytics, student 360 profile, and attempt filters work
   await expect(
     page.getByRole("dialog").getByLabel("Thời gian làm bài"),
   ).toBeVisible();
+  await page.getByRole("button", { name: /Dán nhanh Đề thi/i }).click();
+  await expect(
+    page.getByRole("dialog").getByText(/Dán toàn bộ văn bản đề thi/i),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Đóng cửa sổ" }).click();
+
+  // Verify editing exam metadata & audio/transcript on an already-PUBLISHED exam
+  await page.getByRole("button", { name: "Sửa thông tin & Audio" }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(
+    page.getByRole("dialog").getByLabel("Tên đề thi"),
+  ).toHaveValue("Đề kiểm tra Giữa kỳ Lớp 8");
+  await expect(
+    page.getByRole("dialog").getByText(/Transcript \/ Lời thoại bài nghe/i),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Đóng cửa sổ" }).click();
 
   await page.getByRole("button", { name: "Thư viện tài liệu" }).click();
@@ -362,8 +377,8 @@ test("teacher dashboard analytics, student 360 profile, and attempt filters work
   ).toBeVisible();
   await page.getByRole("button", { name: "Đóng cửa sổ" }).click();
 
-  // Trigger Interactive Spotlight Guided Tour (?) from sidebar button
-  await page.getByRole("button", { name: "Hướng dẫn sử dụng" }).click();
+  // Trigger Interactive Spotlight Guided Tour (?)
+  await page.getByRole("button", { name: "Hướng dẫn (?)" }).click();
   for (let step = 1; step <= 8; step++) {
     await expect(
       page.getByText(new RegExp(`HƯỚNG DẪN · ${step}\\/8`, "i")),

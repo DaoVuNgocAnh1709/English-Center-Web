@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, BookOpenCheck, ChevronDown, LogIn, LogOut, Menu, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-client";
+import { NotificationBell } from "./notification-bell";
 
 const links = [
   ["Về trung tâm", "/gioi-thieu"], ["Khóa học", "/khoa-hoc"],
@@ -129,6 +130,7 @@ export function Header() {
           </Link>
         )}
         <Link href="/lien-he" className="btn-primary min-h-11 px-5">Đăng ký học thử</Link>
+        {user && <NotificationBell onSessionRevoked={() => setUser(null)} />}
         {user ? <div ref={accountRef} className="relative">
           <button type="button" onClick={() => setAccountOpen((value) => !value)} className="flex items-center gap-2 rounded-full border border-slate-200 bg-white p-1.5 pr-3 shadow-sm transition hover:border-[#123d68]/35 hover:shadow-md" aria-label="Mở menu tài khoản" aria-expanded={accountOpen}>
             <span className="grid h-9 w-9 place-items-center rounded-full bg-[#123d68] text-xs font-extrabold text-white">{initials(user.fullName)}</span>
@@ -144,7 +146,10 @@ export function Header() {
           </div>}
         </div> : <Link href="/dang-nhap" className="btn-outline min-h-11 px-5"><LogIn size={17}/>Đăng nhập</Link>}
       </div>
-      <button className="rounded-lg p-2 text-[#123d68] xl:hidden" onClick={() => setOpen(!open)} aria-label="Mở menu" aria-expanded={open}>{open ? <X/> : <Menu/>}</button>
+      <div className="flex items-center gap-2 xl:hidden">
+        {user && <NotificationBell onSessionRevoked={() => setUser(null)} />}
+        <button className="rounded-lg p-2 text-[#123d68]" onClick={() => setOpen(!open)} aria-label="Mở menu" aria-expanded={open}>{open ? <X/> : <Menu/>}</button>
+      </div>
     </div>
     <div className={`overflow-hidden border-t border-slate-100 bg-white transition-[max-height] duration-500 xl:hidden ${open ? "max-h-[620px]" : "max-h-0 border-t-0"}`}>
       <nav className="container-shell grid py-3">

@@ -4,6 +4,7 @@ import { Request, Response } from "express";
 import { AuthService } from "./auth.service";
 import { CurrentUser } from "./current-user.decorator";
 import { LoginDto } from "./dto/login.dto";
+import { RegisterDto } from "./dto/register.dto";
 import { JwtAuthGuard } from "./jwt-auth.guard";
 import { AccessPayload } from "./auth.types";
 
@@ -16,6 +17,13 @@ export class AuthController {
     const secure = process.env.NODE_ENV === "production";
     response.cookie("access_token", tokens.accessToken, { httpOnly: true, secure, sameSite: "lax", path: "/", maxAge: 2 * 60 * 60 * 1000 });
     response.cookie("refresh_token", tokens.refreshToken, { httpOnly: true, secure, sameSite: "lax", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000 });
+  }
+
+  @Post("register")
+  @HttpCode(201)
+  async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) response: Response) {
+    this.setCookies(response, await this.auth.register(dto));
+    return { message: "Đăng ký tài khoản thành công." };
   }
 
   @Post("login")

@@ -130,6 +130,13 @@ enum ExtractionProvider {
   MANUAL
 }
 
+enum NotificationType {
+  NEW_EXAM
+  EXAM_GRADED
+  NEW_MATERIAL
+  SYSTEM
+}
+
 model User {
   id                String           @id @default(cuid())
   email             String           @unique
@@ -143,6 +150,7 @@ model User {
   exams             Exam[]
   examAttempts      ExamAttempt[]
   uploadedMaterials Material[]
+  notifications     Notification[]
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
 }
@@ -405,4 +413,19 @@ model Lead {
 
   @@index([status, createdAt])
   @@index([phone])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType @default(SYSTEM)
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt])
 }

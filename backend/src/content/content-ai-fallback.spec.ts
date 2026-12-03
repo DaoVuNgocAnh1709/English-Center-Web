@@ -70,7 +70,24 @@ function createHarness(
     $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
   };
   const gemini = { extractPdf: jest.fn().mockResolvedValue(aiResult) };
-  const service = new ContentService(prisma as never, {} as never, gemini as never);
+  const realtime = {
+    emitPublic: jest.fn(),
+    emitToUser: jest.fn(),
+    invalidatePublicCache: jest.fn(),
+    getPublicCache: jest.fn().mockReturnValue(null),
+    setPublicCache: jest.fn(),
+  };
+  const notifications = {
+    notifyUser: jest.fn().mockResolvedValue(undefined),
+    notifyAllStudents: jest.fn().mockResolvedValue(undefined),
+  };
+  const service = new ContentService(
+    prisma as never,
+    {} as never,
+    gemini as never,
+    realtime as never,
+    notifications as never,
+  );
   return { service, prisma, tx, gemini };
 }
 

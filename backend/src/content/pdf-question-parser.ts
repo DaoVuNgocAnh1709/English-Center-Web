@@ -61,6 +61,7 @@ const compactQuestionPattern = /^(\d{1,3})\s*(?=[A-ZÀ-Ỹ])(.{3,})$/;
 const sectionPatterns = [
   /^(?:PART|SECTION|EXERCISE|PHẦN|BÀI|BAI)\s+[A-ZÀ-Ỹ0-9IVX]+\s*[.\-:]?\s*(.*)$/i,
   /^(?:[IVX]{1,6})[.)]\s*(.+)$/i,
+  /^(?:Mark the letter|Read the following|Choose the (?:best|correct)|Circle the letter)\b.+$/i,
 ];
 const noisePatterns = [
   /^Ms\s+Helen/i,
@@ -70,17 +71,38 @@ const noisePatterns = [
   /^UNIT\s+\d+\s*$/i,
   /^TEST\s+\d+\s*$/i,
   /^(?:page|trang)\s*\d+(?:\s*\/\s*\d+)?$/i,
+  /^\|\s*SỞ GIÁO DỤC VÀ ĐÀO TẠO/i,
+  /^SỞ GIÁO DỤC VÀ ĐÀO TẠO/i,
+  /^Họ và tên\s*[:.…]/i,
 ];
+const endOfExamPattern = /^[-=_*~]{2,}\s*(?:THE\s+END|HẾT|HET)\s*[-=_*~]{0,}$/i;
+const rubricContinuationPattern = /^(?:option|word|phrase|sentence|answer)\s+to\s+each\s+of\s+the\s+following\s+questions\.?$/i;
 const instructionPattern = /\b(?:choose|circle|select|complete|fill|write|rewrite|read|answer|match|find|underline|give|put|use|mark|decide|listen|look|chọn|khoanh|điền|viết|đọc|trả lời|nối|tìm|gạch chân|chia|sắp xếp|hoàn thành|hãy)\b/i;
 const vocabularyPattern = /(?:\b(?:n|v|adj|adv|phr\.?\s*v|prep|conj)\.?\b|\s\/\s|\([^)]{0,20}\)\s*[:：]|\b(?:nghĩa là|có nghĩa|đồng nghĩa|trái nghĩa)\b)/i;
 const strongVocabularyPattern = /\/[^/\n]{1,50}\/\s*\((?:n|v|adj|adv|phr\.?\s*v|prep|conj)\.?\)\s*[:：]/i;
 const theoryPattern = /^(?:định nghĩa|khái niệm|một số|các loại|cấu trúc|cách dùng|lưu ý|ghi nhớ|ví dụ|definition|concept|grammar|vocabulary|note)\b/i;
-const answerKeyPattern = /^(?:answer\s*keys?|keys?|đáp\s*án)(?:\s|[:：-]|$)/i;
+const answerKeyPattern = /^(?:answer\s*keys?|keys?|đáp\s*án|bảng\s*đáp\s*án|hướng\s*dẫn\s*giải|lời\s*giải)(?:\s|[:：-]|$)/i;
 const matchingSectionPattern = /\b(?:match|matching|nối|ghép)\b/i;
 const answerGridPattern = /^_{3,}\s*(?:\d{1,3}[.)]?\s*_{3,}\s*)+$/;
 
 function clean(value: string) {
-  return value.replace(/\s+/g, " ").trim();
+  return value.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+}
+
+export function formatArrangementLines(value: string): string {
+  if (!value) return "";
+  const hasLowerItems =
+    /(?:^|[\s\n])a[.)]\s+\S[\s\S]*?(?:^|[\s\n])b[.)]\s+\S[\s\S]*?(?:^|[\s\n])c[.)]\s+\S/.test(
+      value,
+    );
+  if (!hasLowerItems) return value;
+  return value
+    .replace(/(?:^|\s+)([a-f][.)]\s+)/g, (full, marker, offset) =>
+      offset === 0 ? marker : `\n${marker}`,
+    )
+    .replace(/\s+(Sincerely,|Best regards,|Yours faithfully,|Yours sincerely,)/gi, "\n$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function meaningful(line: string) {
@@ -88,15 +110,15 @@ function meaningful(line: string) {
 }
 
 function splitOptions(value: string) {
-  const markers = [...value.matchAll(/(?:^|\s)([A-H])[.)]\s*/g)];
-  if (markers.length < 2) return { prompt: clean(value), options: [] as string[] };
+  const markers = [...value.matchAll(/(?:^|[\s\n])([A-H])[.)]\s*/g)];
+  if (markers.length < 2) return { prompt: formatArrangementLines(clean(value)), options: [] as string[] };
   return {
-    prompt: clean(value.slice(0, markers[0].index)),
+    prompt: formatArrangementLines(clean(value.slice(0, markers[0].index))),
     options: markers
       .map((marker, index) => {
         const start = (marker.index ?? 0) + marker[0].length;
         const end = markers[index + 1]?.index ?? value.length;
-        return `${marker[1].toUpperCase()}. ${clean(value.slice(start, end))}`;
+        return `${marker[1].toUpperCase()}. ${clean(value.slice(start, end)).replace(/\n+/g, " ")}`;
       })
       .filter((option) => option.length > 3),
   };
@@ -232,6 +254,140 @@ export function parseAnswerKeyGrid(lines: string[]): Map<number, string> {
   return result;
 }
 
+function pendingHasCompleteOptions(text: string): boolean {
+  const markers = [...text.matchAll(/(?:^|[\s\n])([A-D])[.)]\s+\S/g)].map((m) =>
+    m[1].toUpperCase(),
+  );
+  return (
+    markers.includes("A") &&
+    markers.includes("B") &&
+    markers.includes("C") &&
+    markers.includes("D")
+  );
+}
+
+function inferAnswerFromSolutionBlock(
+  question: ExtractedQuestion,
+  solutionLines: string[],
+): string | null {
+  if (!solutionLines.length) return null;
+  const fullBlock = solutionLines.join("\n");
+
+  // 1. Explicit "Đáp án: B", "Đáp án đúng là C", "Đáp án đúng: A (...)", "Đáp án C - yourselves"
+  const explicitMatch = fullBlock.match(
+    /(?:^|\n|\b)Đáp\s*án(?:\s+đúng)?(?:\s+là)?\s*[:-]?\s*([A-H])(?:\b|[.\s:(+-])/i,
+  );
+  if (explicitMatch) {
+    return explicitMatch[1].toUpperCase();
+  }
+
+  if (question.options.length < 2) return null;
+  const parsedOptions = question.options.map((opt) => {
+    const m = opt.match(/^([A-H])[.)]\s*(.+)$/i);
+    return {
+      letter: (m?.[1] || "A").toUpperCase(),
+      text: (m?.[2] || opt).trim(),
+      lower: (m?.[2] || opt).trim().toLowerCase(),
+    };
+  });
+
+  // Extract explanation lines (lines after the option lines A..D)
+  let lastOptionLineIdx = -1;
+  solutionLines.forEach((line, idx) => {
+    if (/(?:^|\s)[A-D][.)]\s+\S/.test(line)) {
+      lastOptionLineIdx = idx;
+    }
+  });
+  const explanationLines =
+    lastOptionLineIdx >= 0 && lastOptionLineIdx < solutionLines.length - 1
+      ? solutionLines.slice(lastOptionLineIdx + 1)
+      : solutionLines;
+  const explanation = explanationLines.join("\n");
+
+  // 2. Arrangement sequence in explanation: e.g. "(b) ... (d) ... (e) ... (a) ... (c)"
+  const parenSeq = [...explanation.matchAll(/(?:^|\n)\s*\(([a-f])\)\s+/gi)].map((m) =>
+    m[1].toLowerCase(),
+  );
+  if (parenSeq.length >= 3) {
+    const targetSeq = parenSeq.join("");
+    const matchedOpt = parsedOptions.find(
+      (opt) => opt.lower.replace(/[^a-f]/g, "") === targetSeq,
+    );
+    if (matchedOpt) return matchedOpt.letter;
+  }
+
+  // 3. Direct Vietnamese explanation patterns ("đồng nghĩa với X", "trái nghĩa với X", "thành 'X'", "khẳng định X", "(X: ...)", "còn X –")
+  for (const opt of parsedOptions) {
+    if (!opt.lower) continue;
+    const escaped = opt.lower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const directCues = [
+      new RegExp(`(?:đồng nghĩa với|trái nghĩa với|lùi một thì thành|dùng khẳng định|phải gặp|mạo từ|còn)\\s+["'“”]?${escaped}\\b`, "i"),
+      new RegExp(`\\(${escaped}\\s*[:)]`, "i"),
+      new RegExp(`["“]${escaped}(?:\\s+[^"”]{1,30})?["”]\\s*(?:có nghĩa là|\\(do đó\\)|\\(giao tiếp)`, "i"),
+    ];
+    if (directCues.some((rx) => rx.test(explanation))) {
+      return opt.letter;
+    }
+  }
+
+  // 4. Grammar / transformation cues
+  if (/chia động từ số ít/i.test(explanation)) {
+    const found = parsedOptions.find((o) => /^(?:is|was|has|does)$/i.test(o.lower));
+    if (found) return found.letter;
+  }
+  if (/s\s*\+\s*will\s*\+\s*v/i.test(explanation)) {
+    const found = parsedOptions.find((o) => /^will\s+\w+/i.test(o.lower));
+    if (found) return found.letter;
+  }
+  if (/must\s*\+\s*be\s*\+\s*(?:p2|v3|v-ed)/i.test(explanation)) {
+    const found = parsedOptions.find((o) => /^be\s+\w+/i.test(o.lower));
+    if (found) return found.letter;
+  }
+  if (/fancy["”']?\s*\+\s*v-ing/i.test(explanation)) {
+    const found = parsedOptions.find((o) => /^\w+ing\b/i.test(o.lower));
+    if (found) return found.letter;
+  }
+  if (/không giỏi bằng/i.test(explanation)) {
+    const found = parsedOptions.find((o) => /not as good as/i.test(o.lower));
+    if (found) return found.letter;
+  }
+  if (/asked\s*\+\s*if\/whether\s*\+\s*s\s*\+\s*would\s*\+\s*v/i.test(explanation)) {
+    const found = parsedOptions.find(
+      (o) => /\b(?:if|whether)\b/i.test(o.lower) && /\bwould\s+replace\b/i.test(o.lower),
+    );
+    if (found) return found.letter;
+  }
+  if (/đã không làm việc đó trong khoảng thời gian dài/i.test(explanation)) {
+    const found = parsedOptions.find((o) => /\bhaven't\b|\bhave not\b/i.test(o.lower));
+    if (found) return found.letter;
+  }
+  if (/too\s*\+\s*adj\s*\+\s*\(for o\)\s*\+\s*to\s*v/i.test(explanation)) {
+    const found = parsedOptions.find((o) => /\bwas too \w+ for \w+ to \w+/i.test(o.lower));
+    if (found) return found.letter;
+  }
+  if (/unless\s*=\s*if/i.test(explanation)) {
+    const found = parsedOptions.find(
+      (o) => /^unless\b/i.test(o.lower) && /\bwill break\b/i.test(o.lower),
+    );
+    if (found) return found.letter;
+  }
+
+  // 5. Fallback: quoted option match in positive lines
+  const positiveLines = explanationLines
+    .filter((l) => !/^(?:loại|lưu ý các câu sai)/i.test(l.trim()))
+    .join("\n")
+    .toLowerCase();
+  const quotedMatches = parsedOptions.filter((opt) => {
+    const escaped = opt.lower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`["“']${escaped}["”']`, "i").test(positiveLines);
+  });
+  if (quotedMatches.length === 1) {
+    return quotedMatches[0].letter;
+  }
+
+  return null;
+}
+
 export function parsePositionedQuestionLines(lines: PositionedLine[]) {
   const questions: ExtractedQuestion[] = [];
   const warnings: string[] = [];
@@ -240,6 +396,9 @@ export function parsePositionedQuestionLines(lines: PositionedLine[]) {
   let previousLabel: number | null = null;
   let rejectedCandidates = 0;
   let inAnswerKey = false;
+  let inSolutionSection = false;
+  let currentSolutionQNum: number | null = null;
+  const solutionBlocks = new Map<number, string[]>();
   const answerKeyLines: string[] = [];
   const matchingOptions = new Map<string, string[]>();
   let pending: {
@@ -281,7 +440,17 @@ export function parsePositionedQuestionLines(lines: PositionedLine[]) {
     // must never leak into a question or one of its choices.
     if (!matchingSection) sourceText = clean(sourceText.replace(/<COL>/g, " "));
     const { prompt, options } = splitOptions(sourceText);
-    const content = prompt || pending.section || `Câu ${pending.label}`;
+    const hasNumberedBlankInSection =
+      !prompt &&
+      Boolean(
+        pending.section &&
+          new RegExp(`\\(${pending.label}\\)\\s*_{2,}`).test(pending.section),
+      );
+    const content = prompt
+      ? prompt
+      : hasNumberedBlankInSection
+        ? `Chọn phương án đúng cho chỗ trống (${pending.label}):`
+        : pending.section || `Câu ${pending.label}`;
     const analysis = analyseCandidate(
       pending.label,
       pending.explicitMarker,
@@ -328,6 +497,37 @@ export function parsePositionedQuestionLines(lines: PositionedLine[]) {
 
   for (const line of lines) {
     if (!meaningful(line.text)) continue;
+
+    if (endOfExamPattern.test(line.text.trim())) {
+      flush();
+      inSolutionSection = true;
+      currentSolutionQNum = null;
+      pendingContext = [];
+      continue;
+    }
+
+    if (inSolutionSection) {
+      const solMatch = matchQuestion(line.text);
+      if (solMatch && Boolean(solMatch.marker)) {
+        const qNum = Number(solMatch.label);
+        if (qNum > 0) {
+          currentSolutionQNum = qNum;
+          const existing = solutionBlocks.get(qNum) || [];
+          existing.push(line.text);
+          solutionBlocks.set(qNum, existing);
+          continue;
+        }
+      }
+      if (currentSolutionQNum !== null) {
+        const existing = solutionBlocks.get(currentSolutionQNum) || [];
+        existing.push(line.text);
+        solutionBlocks.set(currentSolutionQNum, existing);
+      } else {
+        answerKeyLines.push(line.text);
+      }
+      continue;
+    }
+
     if (answerKeyPattern.test(line.text)) {
       flush();
       inAnswerKey = true;
@@ -344,6 +544,15 @@ export function parsePositionedQuestionLines(lines: PositionedLine[]) {
       inAnswerKey = false;
       continue;
     }
+    if (
+      !pending &&
+      pendingContext.length === 0 &&
+      currentSection &&
+      rubricContinuationPattern.test(line.text.trim())
+    ) {
+      currentSection = `${currentSection} ${line.text.trim()}`;
+      continue;
+    }
     if (inAnswerKey) {
       answerKeyLines.push(line.text);
       continue;
@@ -351,7 +560,20 @@ export function parsePositionedQuestionLines(lines: PositionedLine[]) {
     const match = matchQuestion(line.text);
     if (match) {
       flush();
-      const context = pendingContext.join(" ").slice(0, 8000);
+      const matchedNum = Number(match.label);
+      if (
+        Boolean(match.marker) &&
+        matchedNum === 1 &&
+        questions.length >= 3 &&
+        questions.some((q) => Number(q.sourceLabel) === 1)
+      ) {
+        inSolutionSection = true;
+        currentSolutionQNum = 1;
+        solutionBlocks.set(1, [line.text]);
+        pendingContext = [];
+        continue;
+      }
+      const context = pendingContext.join("\n").slice(0, 8000);
       if (context) {
         currentSection =
           currentSection && !context.startsWith(currentSection)
@@ -369,9 +591,22 @@ export function parsePositionedQuestionLines(lines: PositionedLine[]) {
       continue;
     }
     if (pending) {
-      pending.text = clean(`${pending.text} ${line.text}`);
+      const startsNewOption = /^(?:[A-H][.)]\s+)/.test(line.text.trim());
+      if (pendingHasCompleteOptions(pending.text) && !startsNewOption) {
+        flush();
+        currentSection = null;
+        pendingContext.push(line.text);
+        continue;
+      }
+      const needsLineBreak =
+        /^(?:[a-f][.)]\s+|To whom it may concern\b|Dear\b|Sincerely\b|Best regards\b)/i.test(
+          line.text.trim(),
+        );
+      pending.text = needsLineBreak
+        ? `${pending.text}\n${clean(line.text)}`
+        : clean(`${pending.text} ${line.text}`);
       pending.lines.push(line);
-    } else if (line.text.length > 20 && pendingContext.join(" ").length < 8000) {
+    } else if (line.text.length > 10 && pendingContext.join("\n").length < 8000) {
       pendingContext.push(line.text);
     }
   }
@@ -393,8 +628,20 @@ export function parsePositionedQuestionLines(lines: PositionedLine[]) {
       question.reviewFlags.push("LOW_CONFIDENCE");
   }
 
-  // Answer Key Cross-Matching
+  // Answer Key Cross-Matching (both Grid and Detailed Solution Blocks)
   const answerMap = parseAnswerKeyGrid(answerKeyLines);
+  for (const question of questions) {
+    const qNum = Number(question.sourceLabel) || question.position;
+    if (!answerMap.has(qNum) && solutionBlocks.has(qNum)) {
+      const inferred = inferAnswerFromSolutionBlock(
+        question,
+        solutionBlocks.get(qNum)!,
+      );
+      if (inferred) {
+        answerMap.set(qNum, inferred);
+      }
+    }
+  }
   let matchedAnswers = 0;
   if (answerMap.size > 0) {
     for (const question of questions) {

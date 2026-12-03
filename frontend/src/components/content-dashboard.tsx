@@ -35,6 +35,7 @@ import {
   WorkspaceGuidedTour,
   type GuidedTourStep,
 } from "@/components/workspace-guided-tour";
+import { NotificationBell } from "@/components/notification-bell";
 import { apiFetch } from "@/lib/api-client";
 import { safeExternalUrl } from "@/lib/safe-url";
 import {
@@ -93,8 +94,10 @@ type Exam = {
   id: string;
   slug: string;
   title: string;
+  summary?: string;
   schoolLevel: string;
   grade: number;
+  durationMinutes?: number;
   status: string;
   showAnswers: boolean;
   startPage: number;
@@ -340,6 +343,8 @@ export function ContentDashboard({ role }: { role: Role }) {
   const [tourOpen, setTourOpen] = useState(false);
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
   const [createExamModalOpen, setCreateExamModalOpen] = useState(false);
+  const [createExamMode, setCreateExamMode] = useState<"SOURCE" | "QUICK_TEXT">("SOURCE");
+  const [editingExamId, setEditingExamId] = useState<string | null>(null);
   const [examSearch, setExamSearch] = useState("");
   const [examStatusFilter, setExamStatusFilter] = useState<"ALL" | "PUBLISHED" | "REVIEW" | "DRAFT">("ALL");
   const [materialModalOpen, setMaterialModalOpen] = useState(false);
@@ -463,8 +468,19 @@ export function ContentDashboard({ role }: { role: Role }) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
+    const rawSummary = String(data.get("summary") || "").trim();
+    const audioUrl = String(data.get("audioUrl") || "").trim();
+    const transcript = String(data.get("transcript") || "").trim();
+    const fullSummary = [
+      rawSummary,
+      audioUrl ? `![Audio](${audioUrl})` : "",
+      transcript ? `[TRANSCRIPT]\n${transcript}\n[/TRANSCRIPT]` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     const body = {
       ...Object.fromEntries(data.entries()),
+      summary: fullSummary,
       extractQuestions: data.get("extractQuestions") === "on",
       showAnswers: data.get("showAnswers") === "on",
     };
@@ -481,6 +497,82 @@ export function ContentDashboard({ role }: { role: Role }) {
     ) {
       form.reset();
       setCreateExamModalOpen(false);
+    }
+  }
+  async function quickCreateExam(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const rawSummary = String(data.get("summary") || "").trim();
+    const audioUrl = String(data.get("audioUrl") || "").trim();
+    const transcript = String(data.get("transcript") || "").trim();
+    const fullSummary = [
+      rawSummary,
+      audioUrl ? `![Audio](${audioUrl})` : "",
+      transcript ? `[TRANSCRIPT]\n${transcript}\n[/TRANSCRIPT]` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    const body = {
+      title: String(data.get("title") || ""),
+      summary: fullSummary,
+      schoolLevel: String(data.get("schoolLevel") || "HIGH"),
+      grade: Number(data.get("grade") || 10),
+      durationMinutes: Number(data.get("durationMinutes") || 60),
+      rawText: String(data.get("rawText") || ""),
+      answerText: String(data.get("answerText") || ""),
+      showAnswers: data.get("showAnswers") === "on",
+    };
+    if (
+      await action(
+        () =>
+          request("/staff/content/exams/quick-import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+        "Đã tạo đề nhanh và tự động bóc tách câu hỏi + đáp án thành công!",
+      )
+    ) {
+      form.reset();
+      setCreateExamModalOpen(false);
+    }
+  }
+  async function updateExamMetadata(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingExamId) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const rawSummary = String(data.get("summary") || "").trim();
+    const audioUrl = String(data.get("audioUrl") || "").trim();
+    const transcript = String(data.get("transcript") || "").trim();
+    const fullSummary = [
+      rawSummary,
+      audioUrl ? `![Audio](${audioUrl})` : "",
+      transcript ? `[TRANSCRIPT]\n${transcript}\n[/TRANSCRIPT]` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    const body = {
+      title: String(data.get("title") || ""),
+      summary: fullSummary,
+      schoolLevel: String(data.get("schoolLevel") || "MIDDLE"),
+      grade: Number(data.get("grade") || 8),
+      durationMinutes: Number(data.get("durationMinutes") || 45),
+      showAnswers: data.get("showAnswers") === "on",
+    };
+    if (
+      await action(
+        () =>
+          request(`/staff/content/exams/${editingExamId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+        "Đã cập nhật thông tin chi tiết đề thi.",
+      )
+    ) {
+      setEditingExamId(null);
     }
   }
   async function createMaterial(event: React.FormEvent<HTMLFormElement>) {
@@ -821,6 +913,7 @@ export function ContentDashboard({ role }: { role: Role }) {
           <div className="workspace-topbar mb-7">
             <div><h1 className="workspace-title">{nav.find((item) => item[0] === tab)?.[1]}</h1><p className="workspace-subtitle">{tab === "overview" ? "Theo dõi nội dung, học viên và các việc cần xử lý trong một nơi." : tab === "students" ? "Tra cứu từng học viên, số đề đã luyện, phân tích điểm mạnh yếu và lịch sử làm bài." : tab === "exams" ? "Tạo đề từ PDF, rà soát câu hỏi và quản lý trạng thái xuất bản." : tab === "attempts" ? "Theo dõi tiến độ, kết quả tự động và các câu đang chờ chấm tay." : tab === "materials" ? "Tổ chức học liệu theo cấp học, danh mục và trạng thái duyệt." : "Xử lý thông tin mới và cập nhật trạng thái liên hệ."}</p></div>
             <div className="flex items-center gap-2.5 shrink-0">
+              <NotificationBell />
               <button
                 type="button"
                 onClick={startGuidedTour}
@@ -1452,6 +1545,14 @@ export function ContentDashboard({ role }: { role: Role }) {
                                 Duyệt câu hỏi
                               </button>
                               <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setEditingExamId(exam.id)}
+                                className="btn-outline min-h-9 px-3"
+                              >
+                                Sửa thông tin & Audio
+                              </button>
+                              <button
                                 disabled={busy}
                                 onClick={() =>
                                   patch(
@@ -1807,169 +1908,449 @@ export function ContentDashboard({ role }: { role: Role }) {
                   </div>
                 </Modal>
 
-                {/* Modal 2: Tạo đề luyện tập mới từ tệp nguồn */}
+                {/* Modal 2: Tạo đề luyện tập mới (Từ tệp nguồn hoặc Dán nhanh 1 bước) */}
                 <Modal
                   open={createExamModalOpen}
                   size="lg"
                   title="2. Chuyển tệp thành câu hỏi web"
-                  description="Hệ thống chuẩn hóa câu hỏi từ PDF, Word, Excel hoặc ảnh. Giáo viên vẫn rà soát nội dung và đáp án trước khi gửi duyệt."
+                  description="Tạo đề từ tệp nguồn đã tải (PDF, Word, Excel) hoặc Dán nhanh văn bản đề thi / bảng Excel trong 1 bước."
                   onClose={() => setCreateExamModalOpen(false)}
                 >
-                  <div className="mb-4 flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
-                    <span>
-                      Chọn tệp đã tải lên ở trạng thái <strong>Sẵn sàng</strong> để bắt đầu tạo đề.
-                    </span>
+                  <div className="mb-4 flex flex-wrap gap-2 rounded-xl bg-slate-100 p-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setCreateExamModalOpen(false);
-                        setSourceModalOpen(true);
-                      }}
-                      className="font-bold text-[#123d68] underline underline-offset-4"
+                      onClick={() => setCreateExamMode("SOURCE")}
+                      className={`flex-1 rounded-lg px-3 py-2 text-xs font-extrabold transition ${
+                        createExamMode === "SOURCE"
+                          ? "bg-white text-[#092b4c] shadow-sm"
+                          : "text-slate-600 hover:text-[#092b4c]"
+                      }`}
                     >
-                      + Tải tệp nguồn mới
+                      Từ tệp nguồn (PDF / Word / Excel)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreateExamMode("QUICK_TEXT")}
+                      className={`flex-1 rounded-lg px-3 py-2 text-xs font-extrabold transition ${
+                        createExamMode === "QUICK_TEXT"
+                          ? "bg-white text-[#092b4c] shadow-sm"
+                          : "text-slate-600 hover:text-[#092b4c]"
+                      }`}
+                    >
+                      ⚡ Dán nhanh Đề thi / Bảng Excel (1 bước)
                     </button>
                   </div>
-                  <form
-                    onSubmit={createExam}
-                    className="grid gap-4 md:grid-cols-2"
-                  >
-                    <label className="text-sm font-semibold md:col-span-2">
-                      Tệp nguồn
-                      <select
-                        name="sourceId"
-                        required
-                        value={selectedSourceId}
-                        onChange={(event) =>
-                          setSelectedSourceId(event.target.value)
-                        }
-                        className="field-control mt-2 p-3"
+
+                  {createExamMode === "SOURCE" ? (
+                    <>
+                      <div className="mb-4 flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+                        <span>
+                          Chọn tệp đã tải lên ở trạng thái <strong>Sẵn sàng</strong> để bắt đầu tạo đề.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCreateExamModalOpen(false);
+                            setSourceModalOpen(true);
+                          }}
+                          className="font-bold text-[#123d68] underline underline-offset-4"
+                        >
+                          + Tải tệp nguồn mới
+                        </button>
+                      </div>
+                      <form
+                        onSubmit={createExam}
+                        className="grid gap-4 md:grid-cols-2"
                       >
-                        <option value="">Chọn file</option>
-                        {sources
-                          .filter((source) => source.status === "READY")
-                          .map((source) => (
-                            <option key={source.id} value={source.id}>
-                              {source.fileName} (
-                              {source.mimeType === "application/pdf"
-                                ? `${source.pageCount} trang`
-                                : "toàn bộ tệp"}
-                              )
+                        <label className="text-sm font-semibold md:col-span-2">
+                          Tệp nguồn
+                          <select
+                            name="sourceId"
+                            required
+                            value={selectedSourceId}
+                            onChange={(event) =>
+                              setSelectedSourceId(event.target.value)
+                            }
+                            className="field-control mt-2 p-3"
+                          >
+                            <option value="">Chọn file</option>
+                            {sources
+                              .filter((source) => source.status === "READY")
+                              .map((source) => (
+                                <option key={source.id} value={source.id}>
+                                  {source.fileName} (
+                                  {source.mimeType === "application/pdf"
+                                    ? `${source.pageCount} trang`
+                                    : "toàn bộ tệp"}
+                                  )
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <Field name="title" label="Tên đề" required />
+                        <Field name="summary" label="Mô tả" />
+                        <LevelFields />
+                        {selectedSource?.mimeType === "application/pdf" ? (
+                          <>
+                            <Field
+                              name="startPage"
+                              label="Từ trang"
+                              type="number"
+                              min="1"
+                              required
+                            />
+                            <Field
+                              name="endPage"
+                              label="Đến trang"
+                              type="number"
+                              min="1"
+                              required
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <input type="hidden" name="startPage" value="1" />
+                            <input type="hidden" name="endPage" value="1" />
+                            <div className="surface-inset p-4 text-sm leading-6 text-slate-600 md:col-span-2">
+                              DOCX, Excel và ảnh được nhập toàn bộ. Với Excel, bạn có thể{" "}
+                              <a
+                                href={`${api}/staff/content/exam-template`}
+                                className="font-bold text-[#123d68] underline underline-offset-4"
+                              >
+                                tải file mẫu tại đây
+                              </a>
+                              .
+                            </div>
+                          </>
+                        )}
+                        <label className="text-sm font-semibold">
+                          Thời gian làm bài
+                          <select
+                            name="durationMinutes"
+                            defaultValue="45"
+                            className="field-control mt-2 p-3"
+                          >
+                            {[15, 30, 45, 60, 90, 120].map((minutes) => (
+                              <option key={minutes} value={minutes}>
+                                {minutes} phút
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <Field
+                          name="audioUrl"
+                          label="Link Audio bài nghe (không bắt buộc)"
+                          placeholder="https://... hoặc /api/public-content/question-media/..."
+                        />
+                        <label className="text-sm font-semibold md:col-span-2">
+                          Transcript / Lời thoại bài nghe (không bắt buộc — chỉ hiện sau khi nộp bài)
+                          <textarea
+                            name="transcript"
+                            className="field-control mt-2 min-h-20 p-3"
+                            placeholder="Nhập lời thoại bài nghe (Transcript) để học viên đối chiếu sau khi nộp bài..."
+                          />
+                        </label>
+                        <label className="text-sm font-semibold md:col-span-2">
+                          Đáp án hàng loạt (không bắt buộc)
+                          <textarea
+                            name="answerText"
+                            className="field-control mt-2 min-h-24 p-3"
+                            placeholder="1:D, 2:A, 3:C"
+                          />
+                        </label>
+                        <label className="flex items-start gap-3 rounded-xl bg-blue-50 p-4 text-sm md:col-span-2">
+                          <input
+                            type="checkbox"
+                            name="extractQuestions"
+                            defaultChecked
+                            className="mt-1 size-4 accent-[#0b3157]"
+                          />
+                          <span>
+                            <strong className="block text-[#092b4c]">
+                              Tự động chuyển tệp thành câu hỏi web
+                            </strong>
+                            <span className="mt-1 block leading-6 text-slate-600">
+                              PDF có lớp chữ và Excel mẫu cho kết quả tốt nhất. OCR từ
+                              ảnh hoặc PDF scan có thể cần sửa lại nhiều hơn.
+                            </span>
+                          </span>
+                        </label>
+                        <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm md:col-span-2">
+                          <input
+                            type="checkbox"
+                            name="showAnswers"
+                            defaultChecked
+                            className="mt-1 size-4 accent-[#0b3157]"
+                          />
+                          <span>
+                            <strong className="block text-[#092b4c]">
+                              Công bố đáp án chi tiết ngay sau khi học viên nộp bài
+                            </strong>
+                            <span className="mt-1 block leading-6 text-slate-600">
+                              Bỏ chọn nếu đây là kỳ thi/bài kiểm tra cần bảo mật đáp án. Bạn có thể bật công bố đáp án bất cứ lúc nào sau khi ca thi kết thúc.
+                            </span>
+                          </span>
+                        </label>
+                        <div className="flex items-center justify-end gap-3 md:col-span-2">
+                          <button
+                            type="button"
+                            onClick={() => setCreateExamModalOpen(false)}
+                            className="btn-outline min-h-10 px-4 text-xs"
+                          >
+                            Đóng
+                          </button>
+                          <button
+                            disabled={
+                              busy ||
+                              !sources.some((source) => source.status === "READY")
+                            }
+                            className="btn-primary min-h-10 px-5 text-xs"
+                          >
+                            Tạo bản nháp
+                          </button>
+                        </div>
+                      </form>
+                    </>
+                  ) : (
+                    <form
+                      onSubmit={quickCreateExam}
+                      className="grid gap-4 md:grid-cols-2"
+                    >
+                      <Field name="title" label="Tên đề" required placeholder="Ví dụ: Đề thi thử vào Lớp 10 THPT Hưng Yên 2026-2027" />
+                      <Field name="summary" label="Mô tả" placeholder="Ví dụ: Mã đề 924 · 40 câu trắc nghiệm" />
+                      <LevelFields />
+                      <label className="text-sm font-semibold">
+                        Thời gian làm bài
+                        <select
+                          name="durationMinutes"
+                          defaultValue="60"
+                          className="field-control mt-2 p-3"
+                        >
+                          {[15, 30, 45, 60, 90, 120].map((minutes) => (
+                            <option key={minutes} value={minutes}>
+                              {minutes} phút
                             </option>
                           ))}
-                      </select>
-                    </label>
-                    <Field name="title" label="Tên đề" required />
-                    <Field name="summary" label="Mô tả" />
-                    <LevelFields />
-                    {selectedSource?.mimeType === "application/pdf" ? (
-                      <>
-                        <Field
-                          name="startPage"
-                          label="Từ trang"
-                          type="number"
-                          min="1"
+                        </select>
+                      </label>
+                      <Field
+                        name="audioUrl"
+                        label="Link Audio bài nghe (không bắt buộc)"
+                        placeholder="https://... hoặc tải file ở mục Sửa thông tin"
+                      />
+                      <label className="text-sm font-semibold md:col-span-2">
+                        Dán toàn bộ văn bản đề thi (Word / PDF kèm lời giải chi tiết sau --- THE END ---) hoặc Bảng copy từ Excel
+                        <textarea
+                          name="rawText"
                           required
+                          className="field-control mt-2 min-h-56 p-3 font-mono text-xs leading-6"
+                          placeholder={"Question 1: He said that he _______ to Ha Long Bay...\nA. would go   B. goes   C. will go   D. went\n...\n------ THE END -----\nQuestion 1: ...\nĐáp án: A"}
                         />
-                        <Field
-                          name="endPage"
-                          label="Đến trang"
-                          type="number"
-                          min="1"
-                          required
+                      </label>
+                      <label className="text-sm font-semibold md:col-span-2">
+                        Transcript / Lời thoại bài nghe (không bắt buộc)
+                        <textarea
+                          name="transcript"
+                          className="field-control mt-2 min-h-20 p-3 text-sm"
+                          placeholder="Lời thoại bài nghe (học viên chỉ xem được sau khi nộp bài)..."
                         />
-                      </>
-                    ) : (
-                      <>
-                        <input type="hidden" name="startPage" value="1" />
-                        <input type="hidden" name="endPage" value="1" />
-                        <div className="surface-inset p-4 text-sm leading-6 text-slate-600 md:col-span-2">
-                          DOCX, Excel và ảnh được nhập toàn bộ. Với Excel, bạn có thể{" "}
-                          <a
-                            href={`${api}/staff/content/exam-template`}
-                            className="font-bold text-[#123d68] underline underline-offset-4"
-                          >
-                            tải file mẫu tại đây
-                          </a>
-                          .
-                        </div>
-                      </>
-                    )}
-                    <label className="text-sm font-semibold">
-                      Thời gian làm bài
-                      <select
-                        name="durationMinutes"
-                        defaultValue="45"
-                        className="field-control mt-2 p-3"
-                      >
-                        {[15, 30, 45, 60, 90, 120].map((minutes) => (
-                          <option key={minutes} value={minutes}>
-                            {minutes} phút
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="text-sm font-semibold md:col-span-2">
-                      Đáp án hàng loạt (không bắt buộc)
-                      <textarea
-                        name="answerText"
-                        className="field-control mt-2 min-h-24 p-3"
-                        placeholder="1:D, 2:A, 3:C"
-                      />
-                    </label>
-                    <label className="flex items-start gap-3 rounded-xl bg-blue-50 p-4 text-sm md:col-span-2">
-                      <input
-                        type="checkbox"
-                        name="extractQuestions"
-                        defaultChecked
-                        className="mt-1 size-4 accent-[#0b3157]"
-                      />
-                      <span>
-                        <strong className="block text-[#092b4c]">
-                          Tự động chuyển tệp thành câu hỏi web
-                        </strong>
-                        <span className="mt-1 block leading-6 text-slate-600">
-                          PDF có lớp chữ và Excel mẫu cho kết quả tốt nhất. OCR từ
-                          ảnh hoặc PDF scan có thể cần sửa lại nhiều hơn.
+                      </label>
+                      <label className="text-sm font-semibold md:col-span-2">
+                        Đáp án bổ sung (không bắt buộc nếu trong văn bản đã có lời giải / đáp án)
+                        <input
+                          name="answerText"
+                          className="field-control mt-2 p-3 text-sm"
+                          placeholder="Ví dụ: 1:A, 2:D, 3:D"
+                        />
+                      </label>
+                      <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm md:col-span-2">
+                        <input
+                          type="checkbox"
+                          name="showAnswers"
+                          defaultChecked
+                          className="mt-1 size-4 accent-[#0b3157]"
+                        />
+                        <span>
+                          <strong className="block text-[#092b4c]">
+                            Công bố đáp án chi tiết ngay sau khi học viên nộp bài
+                          </strong>
                         </span>
-                      </span>
-                    </label>
-                    <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm md:col-span-2">
-                      <input
-                        type="checkbox"
-                        name="showAnswers"
-                        defaultChecked
-                        className="mt-1 size-4 accent-[#0b3157]"
-                      />
-                      <span>
-                        <strong className="block text-[#092b4c]">
-                          Công bố đáp án chi tiết ngay sau khi học viên nộp bài
-                        </strong>
-                        <span className="mt-1 block leading-6 text-slate-600">
-                          Bỏ chọn nếu đây là kỳ thi/bài kiểm tra cần bảo mật đáp án. Bạn có thể bật công bố đáp án bất cứ lúc nào sau khi ca thi kết thúc.
-                        </span>
-                      </span>
-                    </label>
-                    <div className="flex items-center justify-end gap-3 md:col-span-2">
-                      <button
-                        type="button"
-                        onClick={() => setCreateExamModalOpen(false)}
-                        className="btn-outline min-h-10 px-4 text-xs"
-                      >
-                        Đóng
-                      </button>
-                      <button
-                        disabled={
-                          busy ||
-                          !sources.some((source) => source.status === "READY")
-                        }
-                        className="btn-primary min-h-10 px-5 text-xs"
-                      >
-                        Tạo bản nháp
-                      </button>
-                    </div>
-                  </form>
+                      </label>
+                      <div className="flex items-center justify-end gap-3 md:col-span-2">
+                        <button
+                          type="button"
+                          onClick={() => setCreateExamModalOpen(false)}
+                          className="btn-outline min-h-10 px-4 text-xs"
+                        >
+                          Đóng
+                        </button>
+                        <button
+                          disabled={busy}
+                          className="btn-primary min-h-10 px-5 text-xs"
+                        >
+                          {busy ? "Đang tạo đề..." : "Tạo đề nhanh ngay"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </Modal>
+
+                {editingExamId &&
+                  (() => {
+                    const examToEdit = exams.find((e) => e.id === editingExamId);
+                    if (!examToEdit) return null;
+                    const rawSum = examToEdit.summary || "";
+                    const audioMatch = rawSum.match(/!?\[Audio\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/i);
+                    const existingAudio = audioMatch ? audioMatch[1] : "";
+                    const transMatch = rawSum.match(/\[TRANSCRIPT\]([\s\S]*?)(?:\[\/TRANSCRIPT\]|$)/i);
+                    const existingTranscript = transMatch ? transMatch[1].trim() : "";
+                    const cleanSum = rawSum
+                      .replace(/!?\[Audio\]\((?:https?:\/\/[^\s)]+|\/[^\s)]+)\)/gi, "")
+                      .replace(/\[TRANSCRIPT\][\s\S]*?(?:\[\/TRANSCRIPT\]|$)/gi, "")
+                      .trim();
+                    return (
+                      <Modal
+                        open
+                        size="lg"
+                        title={`Sửa thông tin đề · ${examToEdit.title}`}
+                        description="Chỉnh sửa tên đề, mô tả, khối lớp, thời lượng làm bài, file Audio nghe và Transcript (kể cả sau khi đề đã xuất bản)."
+                        onClose={() => setEditingExamId(null)}
+                      >
+                        <form
+                          onSubmit={updateExamMetadata}
+                          className="grid gap-4 md:grid-cols-2"
+                        >
+                          <Field
+                            name="title"
+                            label="Tên đề thi"
+                            defaultValue={examToEdit.title}
+                            required
+                          />
+                          <Field
+                            name="summary"
+                            label="Mô tả ngắn"
+                            defaultValue={cleanSum}
+                          />
+                          <label className="text-sm font-semibold">
+                            Cấp học
+                            <select
+                              name="schoolLevel"
+                              defaultValue={examToEdit.schoolLevel}
+                              className="field-control mt-2 p-3"
+                            >
+                              {schoolLevels.map((item) => (
+                                <option key={item.value} value={item.value}>
+                                  {item.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="text-sm font-semibold">
+                            Khối lớp
+                            <select
+                              name="grade"
+                              defaultValue={String(examToEdit.grade)}
+                              className="field-control mt-2 p-3"
+                            >
+                              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((g) => (
+                                <option key={g} value={g}>
+                                  Lớp {g}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="text-sm font-semibold">
+                            Thời gian làm bài (phút)
+                            <input
+                              type="number"
+                              name="durationMinutes"
+                              min="1"
+                              max="240"
+                              defaultValue={examToEdit.durationMinutes || 45}
+                              required
+                              className="field-control mt-2 p-3"
+                            />
+                          </label>
+                          <div className="text-sm font-semibold">
+                            <span>Audio bài nghe (.mp3, .wav, .m4a hoặc link)</span>
+                            <div className="mt-2 flex gap-2">
+                              <input
+                                id="edit-exam-audio-url"
+                                name="audioUrl"
+                                defaultValue={existingAudio}
+                                placeholder="https://... hoặc tải tệp âm thanh bên cạnh"
+                                className="field-control flex-1 p-3 text-sm"
+                              />
+                              <label className="btn-outline inline-flex min-h-11 shrink-0 cursor-pointer items-center px-3 text-xs font-bold">
+                                <span>Tải file nghe</span>
+                                <input
+                                  type="file"
+                                  accept=".mp3,.wav,.m4a,.ogg,audio/*"
+                                  className="sr-only"
+                                  onChange={async (e) => {
+                                    const file = e.target.files?.[0];
+                                    if (!file) return;
+                                    const fd = new FormData();
+                                    fd.append("file", file);
+                                    await action(async () => {
+                                      const res = await request("/staff/content/question-media", {
+                                        method: "POST",
+                                        body: fd,
+                                      });
+                                      const inputEl = document.getElementById(
+                                        "edit-exam-audio-url",
+                                      ) as HTMLInputElement | null;
+                                      if (inputEl && res?.url) {
+                                        inputEl.value = res.url;
+                                      }
+                                    }, "Đã tải file âm thanh bài nghe lên hệ thống.");
+                                    e.target.value = "";
+                                  }}
+                                />
+                              </label>
+                            </div>
+                          </div>
+                          <label className="text-sm font-semibold md:col-span-2">
+                            Transcript / Lời thoại bài nghe (chỉ hiển thị cho học viên sau khi nộp bài)
+                            <textarea
+                              name="transcript"
+                              defaultValue={existingTranscript}
+                              className="field-control mt-2 min-h-32 p-3 text-sm"
+                              placeholder="Nhập lời thoại bài nghe (Transcript) tại đây..."
+                            />
+                          </label>
+                          <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm md:col-span-2">
+                            <input
+                              type="checkbox"
+                              name="showAnswers"
+                              defaultChecked={examToEdit.showAnswers !== false}
+                              className="mt-1 size-4 accent-[#0b3157]"
+                            />
+                            <span>
+                              <strong className="block text-[#092b4c]">
+                                Công bố đáp án & Transcript ngay sau khi học viên nộp bài
+                              </strong>
+                            </span>
+                          </label>
+                          <div className="flex items-center justify-end gap-3 md:col-span-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingExamId(null)}
+                              className="btn-outline min-h-10 px-4 text-xs"
+                            >
+                              Hủy
+                            </button>
+                            <button
+                              disabled={busy}
+                              className="btn-primary min-h-10 px-5 text-xs"
+                            >
+                              Lưu thông tin đề
+                            </button>
+                          </div>
+                        </form>
+                      </Modal>
+                    );
+                  })()}
 
                 {selectedExam &&
                   (() => {
@@ -4397,6 +4778,25 @@ function recognitionProviderInfo(question: Question) {
   return { label: "Nhận diện nội bộ", className: "bg-slate-100 text-slate-700", detail: "Bộ nhận diện không dùng AI" };
 }
 
+async function uploadInlineQuestionMedia(
+  file: File,
+  textarea: HTMLTextAreaElement | null,
+) {
+  const fd = new FormData();
+  fd.append("file", file);
+  const res = await apiFetch(`${api}/staff/content/question-media`, {
+    method: "POST",
+    body: fd,
+  });
+  if (!res.ok) return;
+  const data = (await res.json()) as { markdown?: string };
+  if (data?.markdown && textarea) {
+    const cur = textarea.value.trim();
+    textarea.value = cur ? `${cur}\n\n${data.markdown}` : data.markdown;
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+}
+
 function AnswerEditor({
   exam,
   busy,
@@ -4471,7 +4871,13 @@ function AnswerEditor({
         {providerCounts.MANUAL > 0 && <span className="rounded-full bg-blue-50 px-2.5 py-1 font-bold text-blue-700">Thủ công {providerCounts.MANUAL}</span>}
       </div>
 
-      {trustedUnreviewed.length > 0 && exam.status !== "PUBLISHED" && (
+      {exam.status === "PUBLISHED" && (
+        <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-semibold text-emerald-800">
+          Đề đã xuất bản: Bạn vẫn có thể sửa trực tiếp nội dung câu hỏi, đáp án hoặc điểm số. Hệ thống sẽ tự động chấm lại điểm các bài nộp của học viên.
+        </div>
+      )}
+
+      {trustedUnreviewed.length > 0 && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-blue-50 px-4 py-3 text-sm text-[#123d68]">
           <p className="leading-6">
             <strong>{trustedUnreviewed.length} câu</strong> được nhận diện rõ ràng và có thể xác nhận nhanh.
@@ -4517,7 +4923,7 @@ function AnswerEditor({
           />
           <button
             type="button"
-            disabled={busy || exam.status === "PUBLISHED" || !bulk.trim()}
+            disabled={busy || !bulk.trim()}
             onClick={() => onBulk(bulk)}
             className="btn-outline min-h-10 px-3"
           >
@@ -4564,7 +4970,7 @@ function AnswerEditor({
               key={question.position}
               question={question}
               active={question.position === activeQuestion?.position}
-              disabled={busy || exam.status === "PUBLISHED"}
+              disabled={busy}
               showTechnical={role === "ADMIN"}
               onActivate={() => setActivePosition(question.position)}
               onSave={onQuestion}
@@ -4659,8 +5065,41 @@ function AnswerEditor({
               <Field name="answer" label="Đáp án" placeholder="A hoặc nội dung đáp án" />
             )}
             <label className="text-sm font-semibold sm:col-span-2">
-              Nội dung câu hỏi (dùng __chữ__ để gạch chân, ![mô tả](link-ảnh) để chèn ảnh)
-              <textarea name="content" required className="field-control mt-2 min-h-24 p-3" />
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                <span>Nội dung câu hỏi (dùng __chữ__ để gạch chân, hoặc dán Ctrl+V ảnh trực tiếp)</span>
+                <label className="cursor-pointer rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-bold text-[#123d68] hover:bg-blue-50">
+                  + Tải ảnh / Audio
+                  <input
+                    type="file"
+                    accept="image/*,audio/*,.mp3,.wav,.m4a,.ogg"
+                    className="sr-only"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const ta = e.currentTarget
+                        .closest("form")
+                        ?.querySelector('textarea[name="content"]') as HTMLTextAreaElement | null;
+                      await uploadInlineQuestionMedia(file, ta);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              </span>
+              <textarea
+                name="content"
+                required
+                onPaste={async (e) => {
+                  const item = Array.from(e.clipboardData.items).find((i) =>
+                    i.type.startsWith("image/"),
+                  );
+                  const file = item?.getAsFile();
+                  if (file) {
+                    e.preventDefault();
+                    await uploadInlineQuestionMedia(file, e.currentTarget);
+                  }
+                }}
+                className="field-control mt-2 min-h-24 p-3"
+              />
             </label>
             <label className="text-sm font-semibold sm:col-span-2">
               Các lựa chọn (mỗi dòng một lựa chọn)
@@ -4670,7 +5109,7 @@ function AnswerEditor({
               Điểm
               <input name="points" type="number" min="0.1" step="0.1" defaultValue="1" className="field-control mt-2 p-3" />
             </label>
-            <button disabled={busy || exam.status === "PUBLISHED"} className="btn-primary mt-auto min-h-12 px-3">
+            <button disabled={busy} className="btn-primary mt-auto min-h-12 px-3">
               Thêm câu
             </button>
           </form>
@@ -4900,8 +5339,42 @@ function QuestionReviewCard({
             </label>
           )}
           <label className="text-xs font-semibold md:col-span-3">
-            Nội dung câu hỏi (dùng __chữ__ để gạch chân âm tiết/từ cần sửa, ![mô tả](link-ảnh) để chèn ảnh)
-            <textarea name="content" defaultValue={question.content || ""} required className="field-control mt-1 min-h-20 p-2 text-sm" />
+            <span className="flex flex-wrap items-center justify-between gap-2">
+              <span>Nội dung câu hỏi (dùng __chữ__ để gạch chân, hoặc dán Ctrl+V ảnh trực tiếp)</span>
+              <label className="cursor-pointer rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-bold text-[#123d68] hover:bg-blue-50">
+                + Tải ảnh / Audio
+                <input
+                  type="file"
+                  accept="image/*,audio/*,.mp3,.wav,.m4a,.ogg"
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const ta = e.currentTarget
+                      .closest("form")
+                      ?.querySelector('textarea[name="content"]') as HTMLTextAreaElement | null;
+                    await uploadInlineQuestionMedia(file, ta);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </span>
+            <textarea
+              name="content"
+              defaultValue={question.content || ""}
+              required
+              onPaste={async (e) => {
+                const item = Array.from(e.clipboardData.items).find((i) =>
+                  i.type.startsWith("image/"),
+                );
+                const file = item?.getAsFile();
+                if (file) {
+                  e.preventDefault();
+                  await uploadInlineQuestionMedia(file, e.currentTarget);
+                }
+              }}
+              className="field-control mt-1 min-h-20 p-2 text-sm"
+            />
           </label>
           <label className="text-xs font-semibold md:col-span-3">
             Các lựa chọn (mỗi dòng một lựa chọn · ví dụ: A. l__a__yer)

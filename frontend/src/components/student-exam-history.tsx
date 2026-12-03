@@ -22,11 +22,18 @@ export function StudentExamHistory() {
   const [items, setItems] = useState<Attempt[]>([]);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    apiFetch(`${process.env.NEXT_PUBLIC_API_URL || "/api"}/student/content/history`)
-      .then((response) => (response.ok ? response.json() : []))
-      .then((data) => setItems(Array.isArray(data) ? data : []))
-      .catch(() => {})
-      .finally(() => setLoaded(true));
+    const fetchHistory = () => {
+      apiFetch(`${process.env.NEXT_PUBLIC_API_URL || "/api"}/student/content/history`)
+        .then((response) => (response.ok ? response.json() : []))
+        .then((data) => setItems(Array.isArray(data) ? data : []))
+        .catch(() => {})
+        .finally(() => setLoaded(true));
+    };
+    fetchHistory();
+    window.addEventListener("bp:realtime:attempt-graded", fetchHistory);
+    return () => {
+      window.removeEventListener("bp:realtime:attempt-graded", fetchHistory);
+    };
   }, []);
   if (!loaded) return null;
   return (

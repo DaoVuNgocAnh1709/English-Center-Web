@@ -6,7 +6,7 @@ process.loadEnvFile(resolve(process.cwd(), "../.env"));
 export default defineConfig({
   testDir: "./tests",
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:8080",
+    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:8090",
     channel: "chrome",
     trace: "retain-on-failure",
   },

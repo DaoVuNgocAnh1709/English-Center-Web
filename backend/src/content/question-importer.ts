@@ -18,6 +18,7 @@ import { join } from "path";
 import {
   ExtractedQuestion,
   extractQuestionsFromPdf,
+  formatArrangementLines,
   parseQuestionTextLayout,
 } from "./pdf-question-parser";
 
@@ -574,6 +575,7 @@ async function parseWorkbook(buffer: Buffer) {
     kind: find("loại", "loai", "loại câu", "loai cau", "dạng", "dang", "type", "question type"),
     content: find(...contentAliases),
     image: find("hình ảnh", "hinh anh", "ảnh", "anh", "link ảnh", "url ảnh", "image", "image url"),
+    audio: find("audio", "file nghe", "link nghe", "âm thanh", "am thanh", "audio url", "mp3"),
     answer: find("đáp án", "dap an", "đáp án đúng", "dap an dung", "answer", "correct answer", "key"),
     points: find("điểm", "diem", "điểm số", "diem so", "points", "score", "mark"),
     section: find("phần", "phan", "chuyên đề", "chuyen de", "chủ đề", "chu de", "kỹ năng", "ky nang", "section", "part", "topic"),
@@ -598,13 +600,17 @@ async function parseWorkbook(buffer: Buffer) {
     const rowCells = selectedSheet.rows.get(rowNumber);
     if (!rowCells) continue;
     const get = (col?: number) => (col ? cleanExcelCell(rowCells.get(col) || "") : "");
-    const rawContent = get(columns.content);
+    const rawContent = formatArrangementLines(get(columns.content));
     if (!rawContent) continue;
     const imageUrl = get(columns.image);
-    const content =
-      imageUrl && /^https?:\/\//i.test(imageUrl) && !rawContent.includes(imageUrl)
+    const audioUrl = get(columns.audio);
+    let content =
+      imageUrl && /^(?:https?:\/\/|\/)/i.test(imageUrl) && !rawContent.includes(imageUrl)
         ? `${rawContent}\n\n![Hình minh họa](${imageUrl})`
         : rawContent;
+    if (audioUrl && /^(?:https?:\/\/|\/)/i.test(audioUrl) && !content.includes(audioUrl)) {
+      content = `${content}\n\n![Audio](${audioUrl})`;
+    }
     const options = columns.options
       .map((col, index) => {
         const value = get(col);

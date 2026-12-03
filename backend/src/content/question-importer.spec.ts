@@ -165,6 +165,65 @@ describe("question importer", () => {
     });
   });
 
+  it("parses Grade 10 / THPT exam format with sentence arrangement (a, b, c, d, e), cloze/reading passages, and post-THE-END detailed solutions", () => {
+    const sampleExamText = `
+| SỞ GIÁO DỤC VÀ ĐÀO TẠO HƯNG YÊN ĐỀ MÔ PHỎNG | KỲ THI TUYỂN SINH VÀO LỚP 10 THPT |
+Họ và tên: …………………………………………….. Số báo danh: …………………… Mã đề: 924
+Mark the letter A, B, C, or D on your answer sheet to indicate the best answer to each of the following questions.
+Question 1: He said that he _______ to Ha Long Bay with his classmates the following week.
+A. would go B. goes C. will go D. went
+Question 2: They didn't recognize the value of these ancient artifacts, _______?
+A. didn't they B. do they C. were they D. did they
+Mark the letter A, B, C or D on your answer sheet to indicate the best arrangement of the sentences to make a meaningful dialogue in each of the following questions.
+Question 3:
+To whom it may concern,
+a. I would appreciate it if you could replace the item or offer a full refund.
+b. However, when I opened the box, the screen of the laptop was cracked.
+c. I am writing to complain about a broken laptop I purchased from your store yesterday.
+d. I look forward to your prompt response regarding this matter.
+e. The packaging appeared intact, so the damage was quite unexpected.
+Sincerely,
+A. c - b - e - a - d B. c - a - b - e - d C. b - c - e - a - d D. a-c - b- e – d
+Read the following announcement/advertisement and mark the letter A, B, C, or D on your answer sheet to indicate the correct option that best fits each of the numbered blanks.
+🎤 Shine on Stage: Annual English-Speaking Contest 2026
+Are you ready to express (4) ________ and inspire others?
+Participants: All students from Grade 6 to Grade 9 are encouraged to participate (5) ________ the contest.
+Question 4: A. you B. yours C. yourselves D. your
+Question 5: A. at B. for C. on D. in
+------ THE END -----
+Question 1: He said that he _______ to Ha Long Bay with his classmates the following week.
+A. would go B. goes C. will go D. went
+Câu tường thuật: "The following week" là biến đổi của "next week" trong tương lai. Động từ gốc là "will go" lùi một thì thành "would go".
+Question 2: They didn't recognize the value of these ancient artifacts, _______?
+A. didn't they B. do they C. were they D. did they
+Vế 1 là phủ định (didn’t) nên câu hỏi đuôi sẽ dùng khẳng định did they.
+Question 3:
+Đáp án đúng: A (c - b - e - a - d)
+Question 4: A. you B. yours C. yourselves D. your
+Đáp án C - yourselves
+Question 5: A. at B. for C. on D. in
+Đáp án D - in
+`;
+    const questions = parseQuestionText(sampleExamText);
+    expect(questions).toHaveLength(5);
+    expect(questions[0]).toMatchObject({ sourceLabel: "1", answer: "A" });
+    expect(questions[1]).toMatchObject({ sourceLabel: "2", answer: "D" });
+    expect(questions[2].answer).toBe("A");
+    expect(questions[2].content).toContain("\na. I would appreciate");
+    expect(questions[2].content).toContain("\nb. However");
+    expect(questions[2].content).toContain("\nc. I am writing");
+    expect(questions[3]).toMatchObject({
+      sourceLabel: "4",
+      answer: "C",
+      content: "Chọn phương án đúng cho chỗ trống (4):",
+    });
+    expect(questions[3].section).toContain("Shine on Stage");
+    expect(questions[4]).toMatchObject({
+      sourceLabel: "5",
+      answer: "D",
+    });
+  });
+
   it("runs local OCR for a PNG exam", async () => {
     const linuxFont = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
     const windowsFont = "C:/Windows/Fonts/arial.ttf";
