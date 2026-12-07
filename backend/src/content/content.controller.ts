@@ -213,6 +213,7 @@ export class StaffContentController {
     body: {
       position: number;
       answer?: string;
+      explanation?: string;
       kind?: QuestionKind;
       taskType?: QuestionTaskType;
       points?: number;

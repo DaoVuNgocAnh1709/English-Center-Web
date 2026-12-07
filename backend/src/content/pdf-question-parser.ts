@@ -17,6 +17,7 @@ export type ExtractedQuestion = {
   options: string[];
   kind: QuestionKind;
   answer?: string | null;
+  explanation?: string | null;
   sourcePage: number;
   recognitionConfidence: number;
   reviewFlags: string[];
@@ -264,6 +265,27 @@ function pendingHasCompleteOptions(text: string): boolean {
     markers.includes("C") &&
     markers.includes("D")
   );
+}
+
+function extractExplanationFromSolutionBlock(solutionLines: string[]): string | null {
+  if (!solutionLines.length) return null;
+  let lastOptionLineIdx = -1;
+  solutionLines.forEach((line, idx) => {
+    if (/(?:^|\s)[A-D][.)]\s+\S/.test(line)) {
+      lastOptionLineIdx = idx;
+    }
+  });
+  const explanationLines =
+    lastOptionLineIdx >= 0 && lastOptionLineIdx < solutionLines.length - 1
+      ? solutionLines.slice(lastOptionLineIdx + 1)
+      : solutionLines.filter((line) => !/^(?:question|câu)\s*\d+\s*[:.)]/i.test(line.trim()));
+  const text = explanationLines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+  if (!text || text.length < 4) return null;
+  return text.slice(0, 4000);
 }
 
 function inferAnswerFromSolutionBlock(
@@ -632,13 +654,17 @@ export function parsePositionedQuestionLines(lines: PositionedLine[]) {
   const answerMap = parseAnswerKeyGrid(answerKeyLines);
   for (const question of questions) {
     const qNum = Number(question.sourceLabel) || question.position;
-    if (!answerMap.has(qNum) && solutionBlocks.has(qNum)) {
-      const inferred = inferAnswerFromSolutionBlock(
-        question,
-        solutionBlocks.get(qNum)!,
-      );
-      if (inferred) {
-        answerMap.set(qNum, inferred);
+    if (solutionBlocks.has(qNum)) {
+      const block = solutionBlocks.get(qNum)!;
+      if (!answerMap.has(qNum)) {
+        const inferred = inferAnswerFromSolutionBlock(question, block);
+        if (inferred) {
+          answerMap.set(qNum, inferred);
+        }
+      }
+      const explanation = extractExplanationFromSolutionBlock(block);
+      if (explanation) {
+        question.explanation = explanation;
       }
     }
   }

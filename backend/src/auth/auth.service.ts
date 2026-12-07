@@ -1,16 +1,32 @@
 import { createHash, randomUUID } from "node:crypto";
-import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { Role } from "@prisma/client";
 import * as argon2 from "argon2";
 import { PrismaService } from "../prisma/prisma.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { AccessPayload, RefreshPayload } from "./auth.types";
+import { ChangePasswordDto } from "./dto/change-password.dto";
 import { LoginDto } from "./dto/login.dto";
 import { RegisterDto } from "./dto/register.dto";
 
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 5 * 60 * 1000;
+
 @Injectable()
 export class AuthService {
+  private readonly failedAttempts = new Map<
+    string,
+    { count: number; lockedUntilMs: number }
+  >();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
@@ -18,6 +34,35 @@ export class AuthService {
   ) {}
 
   private hashToken(token: string) { return createHash("sha256").update(token).digest("hex"); }
+
+  private assertNotLocked(email: string) {
+    const entry = this.failedAttempts.get(email);
+    if (!entry) return;
+    if (entry.lockedUntilMs > Date.now()) {
+      const remainingMinutes = Math.max(
+        1,
+        Math.ceil((entry.lockedUntilMs - Date.now()) / 60_000),
+      );
+      throw new HttpException(
+        `Bạn đã nhập sai mật khẩu quá ${MAX_FAILED_LOGIN_ATTEMPTS} lần. Vui lòng thử lại sau ${remainingMinutes} phút.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    if (entry.lockedUntilMs > 0 && entry.lockedUntilMs <= Date.now()) {
+      this.failedAttempts.delete(email);
+    }
+  }
+
+  private recordFailedAttempt(email: string) {
+    if (this.failedAttempts.size > 10_000) {
+      this.failedAttempts.clear();
+    }
+    const prev = this.failedAttempts.get(email) || { count: 0, lockedUntilMs: 0 };
+    const nextCount = prev.count + 1;
+    const lockedUntilMs =
+      nextCount >= MAX_FAILED_LOGIN_ATTEMPTS ? Date.now() + LOCKOUT_DURATION_MS : 0;
+    this.failedAttempts.set(email, { count: nextCount, lockedUntilMs });
+  }
 
   async register(dto: RegisterDto) {
     const email = dto.email.trim().toLowerCase();
@@ -39,8 +84,14 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const user = await this.prisma.user.findUnique({ where: { email: dto.email.trim().toLowerCase() } });
-    if (!user || !user.isActive || !(await argon2.verify(user.passwordHash, dto.password))) throw new UnauthorizedException("Email hoặc mật khẩu không đúng.");
+    const email = dto.email.trim().toLowerCase();
+    this.assertNotLocked(email);
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user || !user.isActive || !(await argon2.verify(user.passwordHash, dto.password))) {
+      this.recordFailedAttempt(email);
+      throw new UnauthorizedException("Email hoặc mật khẩu không đúng.");
+    }
+    this.failedAttempts.delete(email);
     // Single-session enforcement: revoke all previous active sessions for this user
     await this.prisma.refreshSession.updateMany({
       where: { userId: user.id, revokedAt: null },
@@ -48,6 +99,32 @@ export class AuthService {
     });
     const tokens = await this.createSession(user.id, user.email, user.role);
     // Notify any previously connected devices immediately via SSE and clear session cache
+    this.realtime.emitSessionRevoked(user.id, tokens.sessionId);
+    return tokens;
+  }
+
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    if (dto.currentPassword === dto.newPassword) {
+      throw new BadRequestException("Mật khẩu mới phải khác mật khẩu hiện tại.");
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException("Tài khoản không còn hoạt động.");
+    }
+    const valid = await argon2.verify(user.passwordHash, dto.currentPassword);
+    if (!valid) {
+      throw new BadRequestException("Mật khẩu hiện tại không đúng.");
+    }
+    const newHash = await argon2.hash(dto.newPassword);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: newHash },
+    });
+    await this.prisma.refreshSession.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    const tokens = await this.createSession(user.id, user.email, user.role);
     this.realtime.emitSessionRevoked(user.id, tokens.sessionId);
     return tokens;
   }

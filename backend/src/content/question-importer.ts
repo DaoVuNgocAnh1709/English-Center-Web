@@ -577,6 +577,7 @@ async function parseWorkbook(buffer: Buffer) {
     image: find("hình ảnh", "hinh anh", "ảnh", "anh", "link ảnh", "url ảnh", "image", "image url"),
     audio: find("audio", "file nghe", "link nghe", "âm thanh", "am thanh", "audio url", "mp3"),
     answer: find("đáp án", "dap an", "đáp án đúng", "dap an dung", "answer", "correct answer", "key"),
+    explanation: find("giải thích", "giai thich", "lời giải", "loi giai", "explanation", "ghi chú", "ghi chu"),
     points: find("điểm", "diem", "điểm số", "diem so", "points", "score", "mark"),
     section: find("phần", "phan", "chuyên đề", "chuyen de", "chủ đề", "chu de", "kỹ năng", "ky nang", "section", "part", "topic"),
     options: optionLetters.map((letter) =>
@@ -655,6 +656,7 @@ async function parseWorkbook(buffer: Buffer) {
       reviewFlags: [],
       sourceBounds: null,
       answer: normalizedAnswer || null,
+      explanation: get(columns.explanation).slice(0, 4000) || null,
       points:
         Number.isFinite(parsedPoints) && parsedPoints > 0 && parsedPoints <= 100
           ? parsedPoints

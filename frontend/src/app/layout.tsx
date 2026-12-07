@@ -10,11 +10,18 @@ const beVietnamPro = Be_Vietnam_Pro({
   variable: "--font-be-vietnam-pro",
 });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://officestaging.id.vn";
+
 export const metadata: Metadata = {
-  metadataBase: new URL("https://example.com"),
+  metadataBase: new URL(siteUrl),
   title: { default: "Bright Path English | Trung tâm tiếng Anh", template: "%s | Bright Path English" },
-  description: "Môi trường tiếng Anh thân thiện cho học sinh tại Hà Nội và Hưng Yên. Nội dung hiện là dữ liệu demo chờ trung tâm xác nhận.",
-  openGraph: { title: "Bright Path English", description: "Học chắc nền tảng, tự tin giao tiếp.", type: "website", locale: "vi_VN" },
+  description: "Hệ thống học tập, luyện đề tiếng Anh trực tuyến và đào tạo học sinh theo lộ trình bài bản tại Hà Nội và Hưng Yên.",
+  openGraph: {
+    title: "Bright Path English | Trung tâm tiếng Anh",
+    description: "Học chắc nền tảng, luyện đề thông minh và tự tin giao tiếp tiếng Anh.",
+    type: "website",
+    locale: "vi_VN",
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

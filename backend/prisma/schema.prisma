@@ -304,6 +304,7 @@ model ExamQuestion {
   kind                  QuestionKind       @default(SINGLE_CHOICE)
   taskType              QuestionTaskType   @default(GENERAL)
   answer                String?
+  explanation           String?
   points                Float              @default(1)
   sourceLabel           String?
   section               String?

@@ -841,6 +841,7 @@ export class ContentService {
         kind: question.kind,
         taskType: question.taskType || existing?.taskType || QuestionTaskType.GENERAL,
         answer: existing?.answer || question.answer || null,
+        explanation: existing?.explanation || question.explanation || null,
         points: existing?.points || question.points || 1,
         sourceLabel: question.sourceLabel || null,
         section: question.section || null,
@@ -878,6 +879,7 @@ export class ContentService {
             kind: existing.kind,
             taskType: existing.taskType,
             answer: existing.answer,
+            explanation: existing.explanation,
             points: existing.points,
             sourceLabel: existing.sourceLabel,
             section: existing.section,
@@ -1118,6 +1120,7 @@ export class ContentService {
         ? (question.sourceBounds as Prisma.InputJsonValue)
         : Prisma.JsonNull,
       answer: keys.get(question.position) || question.answer || null,
+      explanation: question.explanation || null,
       points: question.points || 1,
     }));
     for (const [position, answer] of keys) {
@@ -1137,6 +1140,7 @@ export class ContentService {
           reviewFlags: [] as Prisma.InputJsonValue,
           sourceBounds: Prisma.JsonNull,
           answer,
+          explanation: null,
           points: 1,
         });
     }
@@ -1449,6 +1453,7 @@ export class ContentService {
         reviewFlags: [] as Prisma.InputJsonValue,
         sourceBounds: Prisma.JsonNull,
         answer: keys.get(pos) || q.answer || null,
+        explanation: q.explanation || null,
         points: q.points || 1,
         reviewedAt: new Date(),
       };
@@ -1629,6 +1634,7 @@ export class ContentService {
     body: {
       position: number;
       answer?: string;
+      explanation?: string;
       kind?: QuestionKind;
       taskType?: QuestionTaskType;
       points?: number;
@@ -1669,6 +1675,7 @@ export class ContentService {
         where: { examId_position: { examId, position } },
         update: {
           answer: body.answer?.trim() || null,
+          explanation: body.explanation !== undefined ? body.explanation.trim().slice(0, 4000) || null : undefined,
           kind: body.kind || undefined,
           taskType: body.taskType || undefined,
           points,
@@ -1688,6 +1695,7 @@ export class ContentService {
           examId,
           position,
           answer: body.answer?.trim() || null,
+          explanation: body.explanation?.trim().slice(0, 4000) || null,
           kind: body.kind || QuestionKind.SINGLE_CHOICE,
           taskType: body.taskType || QuestionTaskType.GENERAL,
           points,
@@ -2073,6 +2081,7 @@ export class ContentService {
       kind: QuestionKind;
       taskType: QuestionTaskType;
       answer: string | null;
+      explanation?: string | null;
       points: number;
     }[],
     answers: Record<string, string>,
@@ -2111,7 +2120,12 @@ export class ContentService {
       return {
         position: question.position,
         status: correct ? "CORRECT" : "INCORRECT",
-        ...(includeCorrectAnswers ? { correctAnswer: question.answer } : {}),
+        ...(includeCorrectAnswers
+          ? {
+              correctAnswer: question.answer,
+              ...(question.explanation ? { explanation: question.explanation } : {}),
+            }
+          : {}),
       };
     });
     return {

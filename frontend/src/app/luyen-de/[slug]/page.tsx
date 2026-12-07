@@ -64,6 +64,7 @@ type Result = {
     position: number;
     status: string;
     correctAnswer?: string;
+    explanation?: string | null;
     score?: number;
   }[];
 };
@@ -152,6 +153,7 @@ export default function ExamPage() {
   const [autoSubmittedNotice, setAutoSubmittedNotice] = useState("");
   const [reviewOpen, setReviewOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [pendingExitUrl, setPendingExitUrl] = useState<string | null>(null);
   const [deadlineMs, setDeadlineMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -663,24 +665,7 @@ export default function ExamPage() {
             )}
 
             {summaryMeta.audioUrl && (
-              <div className="sticky top-16 z-20 mt-4 rounded-2xl border border-blue-200 bg-white/95 p-4 shadow-md backdrop-blur">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-extrabold uppercase tracking-wider text-[#123d68]">
-                      🎧 Audio bài nghe (Listening)
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Thanh phát âm thanh cố định — bạn có thể vừa nghe vừa cuộn xuống làm câu hỏi.
-                    </p>
-                  </div>
-                  <audio
-                    controls
-                    preload="metadata"
-                    src={summaryMeta.audioUrl}
-                    className="h-10 w-full max-w-md"
-                  />
-                </div>
-              </div>
+              <ListeningAudioBar src={summaryMeta.audioUrl} />
             )}
 
             {attempt && result && summaryMeta.transcript && result.showAnswers !== false && (
@@ -727,36 +712,117 @@ export default function ExamPage() {
             {attempt &&
               !result &&
               (webQuestions ? (
-                <form
+                <>
+                  <div className="sticky top-[74px] z-30 mt-4 flex items-center justify-between gap-2 rounded-2xl border border-[#123d68]/15 bg-white/95 px-3.5 py-2.5 shadow-[0_8px_24px_rgba(9,43,76,.12)] backdrop-blur lg:hidden">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {remainingSeconds !== null && (
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold tabular-nums ${
+                            remainingSeconds <= 60
+                              ? "animate-pulse bg-red-100 text-[#d91f2a]"
+                              : remainingSeconds <= 300
+                                ? "bg-red-50 text-[#d91f2a]"
+                                : "bg-[#eaf0f6] text-[#092b4c]"
+                          }`}
+                        >
+                          <Clock3 size={13} />
+                          {String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:
+                          {String(remainingSeconds % 60).padStart(2, "0")}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-extrabold text-[#092b4c]">
+                          {answered}/{exam.questions.length} câu
+                        </p>
+                        <p className="truncate text-[10px] font-semibold text-slate-500">
+                          {saveState === "error"
+                            ? "Chưa lưu"
+                            : saveState === "saving"
+                              ? "Đang lưu..."
+                              : "Đã tự động lưu"}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setMobilePaletteOpen(true)}
+                        className="btn-outline min-h-9 px-2.5 text-xs font-bold"
+                      >
+                        <ListChecks size={14} /> Bảng câu
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setReviewOpen(true)}
+                        className="btn-primary min-h-9 px-3 text-xs font-bold"
+                      >
+                        Nộp bài
+                      </button>
+                    </div>
+                  </div>
+                  <form
                   onSubmit={(event) => {
                     event.preventDefault();
                     setReviewOpen(true);
                   }}
                   className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_310px]"
                 >
-                  <div className="space-y-5">
-                    {exam.questions.map((question, index) => (
-                      <div key={question.position}>
-                        {question.section &&
-                          question.section !==
-                            exam.questions[index - 1]?.section && (
-                            <SectionBlock text={question.section} />
-                          )}
-                        <QuestionCard
-                          question={question}
-                          answer={answers[question.position] || ""}
-                          flagged={flaggedPositions.includes(question.position)}
-                          disabled={busy || remainingSeconds === 0}
-                          onToggleFlag={() => toggleFlag(question.position)}
-                          onChange={(answer) =>
-                            setAnswers((current) => ({
-                              ...current,
-                              [question.position]: answer,
-                            }))
-                          }
-                        />
-                      </div>
-                    ))}
+                  <div className="space-y-6">
+                    {groupExamQuestions(exam.questions).map((group, groupIdx) =>
+                      group.isLongPassage && group.section ? (
+                        <div
+                          key={`group-${groupIdx}`}
+                          className="grid gap-5 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] xl:items-start"
+                        >
+                          <div className="xl:sticky xl:top-24 xl:max-h-[calc(100vh-8rem)] xl:overflow-y-auto xl:pr-1">
+                            <div className="mb-2 hidden items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#123d68]/70 xl:flex">
+                              <span>📖 Bài đọc song song</span>
+                              <span>{group.questions.length} câu hỏi</span>
+                            </div>
+                            <SectionBlock text={group.section} />
+                          </div>
+                          <div className="space-y-4">
+                            {group.questions.map((question) => (
+                              <QuestionCard
+                                key={question.position}
+                                question={question}
+                                answer={answers[question.position] || ""}
+                                flagged={flaggedPositions.includes(question.position)}
+                                disabled={busy || remainingSeconds === 0}
+                                onToggleFlag={() => toggleFlag(question.position)}
+                                onChange={(answer) =>
+                                  setAnswers((current) => ({
+                                    ...current,
+                                    [question.position]: answer,
+                                  }))
+                                }
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div key={`group-${groupIdx}`} className="space-y-5">
+                          {group.section && <SectionBlock text={group.section} />}
+                          {group.questions.map((question) => (
+                            <QuestionCard
+                              key={question.position}
+                              question={question}
+                              answer={answers[question.position] || ""}
+                              flagged={flaggedPositions.includes(question.position)}
+                              disabled={busy || remainingSeconds === 0}
+                              onToggleFlag={() => toggleFlag(question.position)}
+                              onChange={(answer) =>
+                                setAnswers((current) => ({
+                                  ...current,
+                                  [question.position]: answer,
+                                }))
+                              }
+                            />
+                          ))}
+                        </div>
+                      ),
+                    )}
                   </div>
                   <aside className="soft-card flex max-h-[calc(100vh-7.5rem)] flex-col p-4 lg:sticky lg:top-24">
                     <div className="flex items-start justify-between gap-3">
@@ -868,6 +934,75 @@ export default function ExamPage() {
                     </button>
                   </aside>
                 </form>
+                <Modal
+                  open={mobilePaletteOpen}
+                  onClose={() => setMobilePaletteOpen(false)}
+                  size="md"
+                  title={`Bảng câu hỏi (${answered}/${exam.questions.length} câu)`}
+                  description="Chạm vào số câu để nhảy nhanh đến câu hỏi tương ứng."
+                >
+                  <div className="flex flex-wrap gap-3 border-b border-slate-100 pb-3 text-xs font-semibold text-slate-500">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2.5 rounded-sm bg-[#123d68]" /> Đã trả lời ({answered})
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2.5 rounded-sm bg-slate-200" /> Chưa làm ({exam.questions.length - answered})
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2.5 rounded-sm border-2 border-amber-500 bg-amber-50" /> Xem lại ({flaggedPositions.length})
+                    </span>
+                  </div>
+                  <div className="mt-4 grid max-h-[50vh] grid-cols-6 gap-2 overflow-y-auto pr-1">
+                    {exam.questions.map((question) => {
+                      const isDone = Boolean(answers[question.position]?.trim());
+                      const isFlagged = flaggedPositions.includes(question.position);
+                      return (
+                        <button
+                          type="button"
+                          key={question.position}
+                          onClick={() => {
+                            setMobilePaletteOpen(false);
+                            setTimeout(() => scrollToQuestion(question.position), 80);
+                          }}
+                          className={`relative grid h-11 place-items-center rounded-lg text-xs font-bold transition-colors ${
+                            isDone
+                              ? "bg-[#123d68] text-white"
+                              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          } ${isFlagged ? "ring-2 ring-amber-500 ring-offset-1" : ""}`}
+                        >
+                          {question.position}
+                          {isFlagged && (
+                            <span
+                              className="absolute right-1 top-1 size-1.5 rounded-full bg-amber-400"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-5 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMobilePaletteOpen(false)}
+                      className="btn-outline min-h-10 px-4 text-xs"
+                    >
+                      Đóng
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setMobilePaletteOpen(false);
+                        setReviewOpen(true);
+                      }}
+                      className="btn-primary min-h-10 px-5 text-xs"
+                    >
+                      Kiểm tra và nộp bài
+                    </button>
+                  </div>
+                </Modal>
+                </>
               ) : (
                 <PdfAnswerSheet
                   exam={exam}
@@ -918,6 +1053,110 @@ export default function ExamPage() {
         })()}
       </div>
     </section>
+  );
+}
+
+function groupExamQuestions(questions: Question[]) {
+  const groups: {
+    section: string | null;
+    isLongPassage: boolean;
+    questions: Question[];
+  }[] = [];
+
+  for (const question of questions) {
+    const sec = question.section?.trim() || null;
+    const prev = groups[groups.length - 1];
+    if (prev && prev.section === sec) {
+      prev.questions.push(question);
+    } else {
+      const lineCount = sec ? (sec.match(/\n/g)?.length ?? 0) : 0;
+      const isLongPassage = Boolean(
+        sec && (sec.length > 320 || (sec.length > 220 && lineCount >= 2)),
+      );
+      groups.push({
+        section: sec,
+        isLongPassage,
+        questions: [question],
+      });
+    }
+  }
+  return groups;
+}
+
+function ListeningAudioBar({ src }: { src: string }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [rate, setRate] = useState<number>(1);
+
+  const changeRate = (nextRate: number) => {
+    setRate(nextRate);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = nextRate;
+    }
+  };
+
+  const skip = (delta: number) => {
+    const el = audioRef.current;
+    if (!el) return;
+    const next = Math.max(0, Math.min(el.duration || Number.MAX_SAFE_INTEGER, el.currentTime + delta));
+    el.currentTime = next;
+  };
+
+  return (
+    <div className="sticky top-16 z-20 mt-4 rounded-2xl border border-blue-200 bg-white/95 p-4 shadow-md backdrop-blur">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <p className="text-xs font-extrabold uppercase tracking-wider text-[#123d68]">
+            🎧 Audio bài nghe (Listening)
+          </p>
+          <p className="text-xs text-slate-500">
+            Thanh phát cố định — hỗ trợ tua nhanh ±5 giây và chỉnh tốc độ đọc.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => skip(-5)}
+              className="rounded-lg px-2 py-1 text-[#092b4c] transition hover:bg-white"
+              title="Tua lùi 5 giây"
+            >
+              -5s
+            </button>
+            <button
+              type="button"
+              onClick={() => skip(5)}
+              className="rounded-lg px-2 py-1 text-[#092b4c] transition hover:bg-white"
+              title="Tua tới 5 giây"
+            >
+              +5s
+            </button>
+          </div>
+          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold">
+            {[0.75, 1, 1.25].map((speed) => (
+              <button
+                key={speed}
+                type="button"
+                onClick={() => changeRate(speed)}
+                className={`rounded-lg px-2 py-1 transition ${
+                  rate === speed
+                    ? "bg-[#123d68] text-white"
+                    : "text-slate-600 hover:bg-white"
+                }`}
+              >
+                {speed}x
+              </button>
+            ))}
+          </div>
+          <audio
+            ref={audioRef}
+            controls
+            preload="metadata"
+            src={src}
+            className="h-10 w-full sm:w-72 md:w-80"
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1686,6 +1925,16 @@ function AttemptDetailModal({
                     <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
                       <strong>Đáp án đúng:</strong> {stripFormattedText(detail.correctAnswer)}
                     </p>
+                  )}
+                  {answersVisible && detail?.explanation && (
+                    <div className="mt-2.5 rounded-xl border border-indigo-100 bg-indigo-50/70 px-3.5 py-2.5 text-xs leading-6 text-[#092b4c]">
+                      <strong className="block text-[11px] font-extrabold uppercase tracking-wider text-indigo-800">
+                        💡 Giải thích chi tiết
+                      </strong>
+                      <div className="mt-1 whitespace-pre-wrap text-slate-700">
+                        {renderFormattedText(detail.explanation)}
+                      </div>
+                    </div>
                   )}
                 </div>
                 <ResultBadge detail={detail} />
