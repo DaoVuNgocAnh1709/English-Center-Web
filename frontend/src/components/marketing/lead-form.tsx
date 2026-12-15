@@ -26,10 +26,10 @@ export function LeadForm() {
       if (!response.ok) throw new Error("Không thể gửi đăng ký");
       reset();
     } catch {
-      setError("root", { message: "Chưa gửi được đăng ký. Vui lòng thử lại hoặc gọi hotline mẫu 0900 000 000." });
+      setError("root", { message: "Chưa gửi được đăng ký. Vui lòng thử lại sau ít phút." });
     }
   };
-  const field = "field-control mt-2 h-12 px-4";
+  const field = "field-control mt-2 min-h-[46px] px-4 py-2.5";
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="grid gap-4" noValidate>
       {isSubmitSuccessful && <div className="flex gap-3 rounded bg-emerald-50 p-4 text-sm font-bold text-emerald-800"><CheckCircle2 className="shrink-0"/>Đã nhận thông tin. Trung tâm sẽ liên hệ lại sớm.</div>}

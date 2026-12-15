@@ -1,5 +1,5 @@
-import { CourseCard } from "@/components/course-card";
-import { PageHero } from "@/components/page-hero";
+import { CourseCard } from "@/components/marketing/course-card";
+import { PageHero } from "@/components/layout/page-hero";
 import { courses as staticCourses } from "@/lib/site-data";
 
 export const metadata = { title: "Chương trình học" };
@@ -38,13 +38,13 @@ export default async function CoursesPage() {
   return (
     <>
       <PageHero
-        kicker="Chương trình đào tạo"
-        title="Lộ trình phù hợp với từng giai đoạn học tập"
-        description="Từ nền tảng ban đầu đến củng cố học thuật và luyện thi học kỳ, mỗi chương trình có mục tiêu và nội dung rõ ràng."
+        kicker="Chương trình học"
+        title="Lộ trình phù hợp từng giai đoạn"
+        description="Từ nền tảng ban đầu đến củng cố học thuật và luyện thi học kỳ, mỗi chương trình đều có mục tiêu rõ ràng."
       />
-      <section className="bg-[#f3f6fa] py-16 md:py-20">
+      <section className="py-10 md:py-14">
         <div className="container-shell">
-          <div className="surface-panel overflow-hidden px-6 md:px-9">
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {courseList.map((course) => (
               <CourseCard key={course.slug} course={course} />
             ))}

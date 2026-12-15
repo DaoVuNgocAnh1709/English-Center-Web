@@ -9,12 +9,19 @@ export function SiteFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isStaff =
     pathname === "/admin" || pathname.startsWith("/giao-vien/dashboard");
-  const hideSiteChrome = isStaff || pathname === "/dang-nhap" || pathname === "/dang-ky";
+  const hideSiteChrome =
+    isStaff ||
+    pathname === "/dang-nhap" ||
+    pathname === "/dang-ky" ||
+    pathname === "/quen-mat-khau";
+
   return (
-    <>
+    <div className="flex min-h-screen flex-col">
       {!hideSiteChrome && <Header />}
-      <main><RouteMotion key={pathname}>{children}</RouteMotion></main>
+      <main className="flex-1">
+        <RouteMotion key={pathname}>{children}</RouteMotion>
+      </main>
       {!hideSiteChrome && <Footer />}
-    </>
+    </div>
   );
 }

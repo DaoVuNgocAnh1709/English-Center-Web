@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Clock3, FileCheck2, History, LogIn, Play } from "lucide-react";
-import { Modal } from "@/components/modal";
-import { PageHero } from "@/components/page-hero";
+import { Clock3, FileCheck2, History, LogIn, Play, RotateCcw, Search } from "lucide-react";
+import { Modal } from "@/components/ui/modal";
+import { PageHero } from "@/components/layout/page-hero";
 import { apiFetch } from "@/lib/api-client";
 import {
   gradeLabel,
@@ -43,6 +43,7 @@ export default function ExamListPage() {
   const router = useRouter();
   const [level, setLevel] = useState("");
   const [grade, setGrade] = useState("");
+  const [search, setSearch] = useState("");
   const [items, setItems] = useState<Exam[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Exam | null>(null);
@@ -135,19 +136,31 @@ export default function ExamListPage() {
     }
   }, [selected, authenticated]);
 
+  const visibleItems = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase("vi");
+    if (!q) return items;
+    return items.filter((item) =>
+      `${item.title} ${item.summary} ${gradeLabel(item.grade)}`
+        .toLocaleLowerCase("vi")
+        .includes(q),
+    );
+  }, [items, search]);
+
+  const hasFilters = Boolean(level || grade || search.trim());
+
   return (
     <>
       <PageHero
         kicker="Luyện đề online"
         title="Chọn đề phù hợp và luyện tập ngay"
-        description="Xem thông tin đề, lịch sử làm gần nhất và bắt đầu khi bạn đã sẵn sàng. Khách chưa đăng nhập vẫn có thể làm đề."
+        description="Làm bài trực tiếp, chấm điểm tức thì, xem giải thích chi tiết và tự động lưu lịch sử tiến độ."
       />
-      <section className="bg-[#f3f6fa] py-14 md:py-18">
+      <section className="py-8 md:py-12">
         <div className="container-shell">
           {realtimeNotice && (
             <div
               role="status"
-              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3.5 text-sm font-bold text-emerald-800"
             >
               <span>✨ {realtimeNotice}</span>
               <button
@@ -159,101 +172,159 @@ export default function ExamListPage() {
               </button>
             </div>
           )}
-          <div className="surface-panel flex flex-wrap items-end gap-4 p-4 md:p-5">
-            <label className="text-sm font-bold">
-              Cấp học
-              <select
-                value={level}
-                onChange={(event) => {
-                  setLoading(true);
-                  setLevel(event.target.value);
+
+          {/* ForumFlash-style single-row pill toolbar */}
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="relative min-w-[240px] flex-1 sm:max-w-sm">
+              <Search
+                size={16}
+                className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--muted)]"
+              />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Tìm kiếm đề thi..."
+                aria-label="Tìm kiếm đề thi"
+                className="h-11 w-full rounded-full border border-[var(--line)] bg-[var(--surface-card)] pl-10 pr-4 text-sm font-medium text-[var(--text)] outline-none transition focus:border-[var(--brand-red)]"
+              />
+            </label>
+
+            <select
+              aria-label="Lọc theo cấp học"
+              value={level}
+              onChange={(event) => {
+                setLoading(true);
+                setLevel(event.target.value);
+                setGrade("");
+              }}
+              className="rounded-full border border-[var(--line)] bg-[var(--surface-card)] px-4 py-2.5 text-sm font-bold leading-snug text-[var(--brand-blue-dark)] outline-none transition focus:border-[var(--brand-red)]"
+            >
+              {levels.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.value ? item.label : "Cấp học: Tất cả"}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Lọc theo lớp"
+              value={grade}
+              onChange={(event) => {
+                setLoading(true);
+                setGrade(event.target.value);
+              }}
+              className="rounded-full border border-[var(--line)] bg-[var(--surface-card)] px-4 py-2.5 text-sm font-bold leading-snug text-[var(--brand-blue-dark)] outline-none transition focus:border-[var(--brand-red)]"
+            >
+              <option value="">Lớp: Tất cả</option>
+              {(level
+                ? gradesForLevel(level)
+                : Array.from({ length: 13 }, (_, i) => i)
+              ).map((number) => (
+                <option key={number} value={number}>
+                  {gradeLabel(number)}
+                </option>
+              ))}
+            </select>
+
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  if (level || grade) setLoading(true);
+                  setLevel("");
                   setGrade("");
                 }}
-                className="field-control mt-2 min-w-44 p-3"
+                className="inline-flex h-11 items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--surface-card)] px-4 text-xs font-bold text-[var(--muted)] transition hover:border-[var(--brand-red)] hover:text-[var(--brand-red)]"
               >
-                {levels.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm font-bold">
-              Lớp
-              <select
-                value={grade}
-                onChange={(event) => {
-                  setLoading(true);
-                  setGrade(event.target.value);
-                }}
-                className="field-control mt-2 min-w-32 p-3"
-              >
-                <option value="">Tất cả</option>
-                {(level
-                  ? gradesForLevel(level)
-                  : Array.from({ length: 13 }, (_, i) => i)
-                ).map((number) => (
-                  <option key={number} value={number}>
-                    {gradeLabel(number)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <RotateCcw size={13} /> Xóa lọc
+              </button>
+            )}
+
+            <span className="ml-auto text-sm font-extrabold tabular-nums text-[var(--muted)]">
+              {loading ? "Đang tải..." : `${visibleItems.length} đề đang mở`}
+            </span>
           </div>
+
           {error && <p className="mt-6 text-red-700">{error}</p>}
-          <div className="mb-5 mt-9 flex items-end justify-between gap-4"><div><h2 className="text-2xl font-extrabold text-[#092b4c]">Đề đang mở</h2><p className="mt-1 text-sm text-slate-500">Chọn một đề để xem yêu cầu và lịch sử làm bài.</p></div><strong className="shrink-0 text-sm text-[#123d68] tabular-nums">{loading ? "Đang tải..." : `${items.length} đề`}</strong></div>
+
           {loading ? (
-            <div className="grid gap-4" aria-busy="true">
-              {[1, 2, 3].map((skeleton) => (
+            <div className="mt-7 grid gap-5 md:grid-cols-2" aria-busy="true">
+              {[1, 2, 3, 4].map((skeleton) => (
                 <div
                   key={skeleton}
-                  className="surface-panel animate-pulse p-6 md:p-7"
+                  className="hec-card animate-pulse p-6 md:p-7"
                 >
-                  <div className="h-3.5 w-32 rounded bg-slate-200" />
-                  <div className="mt-4 h-6 w-2/3 max-w-md rounded bg-slate-200" />
-                  <div className="mt-3 h-4 w-full max-w-xl rounded bg-slate-100" />
-                  <div className="mt-5 h-3.5 w-40 rounded bg-slate-100" />
+                  <div className="h-5 w-28 rounded-full bg-[var(--surface)]" />
+                  <div className="mt-4 h-6 w-3/4 rounded bg-[var(--surface)]" />
+                  <div className="mt-3 h-4 w-full rounded bg-[var(--surface)]" />
+                  <div className="mt-6 h-10 w-36 rounded-xl bg-[var(--surface)]" />
                 </div>
               ))}
             </div>
           ) : (
-            <div className="grid gap-4">
-              {items.map((item) => (
-                <article key={item.id} className="surface-panel grid gap-5 p-6 md:grid-cols-[1fr_auto] md:items-center md:p-7">
-                  <div><span className="text-xs font-bold uppercase tracking-wider text-[#d91f2a]">
-                    {
-                      levels.find(
-                        (levelItem) => levelItem.value === item.schoolLevel,
-                      )?.label
-                    }{" "}
-                    · {gradeLabel(item.grade)}
-                  </span>
-                  <h2 className="mt-3 text-xl font-extrabold text-[#092b4c]">
-                    {item.title}
-                  </h2>
-                  <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
-                    {item.summary ||
-                      "Luyện tập với đề PDF và phiếu trả lời online."}
-                  </p>
-                  <p className="mt-5 text-xs font-semibold text-slate-500">
-                    {item.durationMinutes} phút · {item.questions.length} câu hỏi
-                  </p></div>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(item)}
-                    className="btn-primary w-full md:w-auto"
-                  >
-                    Xem thông tin đề
-                  </button>
+            <div
+              className={`mt-7 grid gap-5 ${
+                visibleItems.length === 1 ? "grid-cols-1" : "md:grid-cols-2"
+              }`}
+            >
+              {visibleItems.map((item) => (
+                <article
+                  key={item.id}
+                  className="hec-card hec-card-hover flex flex-col justify-between gap-5 p-6 md:p-7"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="rounded-full bg-[var(--brand-red-soft)] px-3 py-1 text-xs font-extrabold text-[var(--brand-red)]">
+                        {
+                          levels.find(
+                            (levelItem) => levelItem.value === item.schoolLevel,
+                          )?.label
+                        }{" "}
+                        · {gradeLabel(item.grade)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--muted)]">
+                        <Clock3 size={14} /> {item.durationMinutes} phút ·{" "}
+                        {item.questions.length} câu hỏi
+                      </span>
+                    </div>
+                    <h2 className="mt-4 text-xl font-extrabold text-[var(--brand-blue-dark)] md:text-2xl">
+                      {item.title}
+                    </h2>
+                    <p className="mt-2.5 line-clamp-2 text-sm leading-6 text-[var(--muted)]">
+                      {item.summary && item.summary.trim().length > 6
+                        ? item.summary
+                        : "Luyện tập trực tiếp trên web, tự động lưu tiến độ và chấm điểm ngay sau khi nộp bài."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-4">
+                    <button
+                      type="button"
+                      onClick={() => setSelected(item)}
+                      className="btn-outline min-h-10 px-4 text-xs"
+                    >
+                      Xem chi tiết
+                    </button>
+                    <Link
+                      href={`/luyen-de/${item.slug}`}
+                      className="btn-primary min-h-10 px-5 text-xs"
+                    >
+                      <Play size={14} fill="currentColor" /> Làm bài ngay
+                    </Link>
+                  </div>
                 </article>
               ))}
             </div>
           )}
-          {!loading && !items.length && !error && (
-            <p className="mt-8 rounded-xl bg-white p-8 text-sm text-slate-600">
-              Chưa có đề công khai ở bộ lọc này. Giáo viên và admin có thể thêm
-              đề trong khu quản trị.
-            </p>
+          {!loading && !visibleItems.length && !error && (
+            <div className="hec-card mt-8 p-10 text-center">
+              <p className="text-base font-bold text-[var(--brand-blue-dark)]">
+                Chưa có đề luyện tập phù hợp với bộ lọc này.
+              </p>
+              <p className="mt-1.5 text-sm text-[var(--muted)]">
+                Hãy xóa bộ lọc hoặc quay lại sau khi giáo viên đăng thêm đề mới.
+              </p>
+            </div>
           )}
         </div>
       </section>

@@ -16,12 +16,61 @@ services:
       retries: 10
     restart: unless-stopped
 
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    environment:
+      DB_HOST: database
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_NAME: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      LISTEN_PORT: 6432
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 200
+      DEFAULT_POOL_SIZE: 15
+      MIN_POOL_SIZE: 2
+      RESERVE_POOL_SIZE: 5
+      MAX_DB_CONNECTIONS: 25
+      MAX_PREPARED_STATEMENTS: 100
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits,options
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 6432 -U $${DB_USER} -d $${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command:
+      [
+        "redis-server",
+        "--maxmemory", "48mb",
+        "--maxmemory-policy", "allkeys-lru",
+        "--save", "",
+        "--appendonly", "no",
+        "--tcp-backlog", "511",
+        "--timeout", "300"
+      ]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
   backend:
     build:
       context: ./backend
       target: development
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@pgbouncer:6432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public&pgbouncer=true&connection_limit=10&pool_timeout=20
+      DIRECT_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@database:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       PORT: ${PORT:?Set PORT in .env}
       NODE_ENV: ${NODE_ENV:?Set NODE_ENV in .env}
       TSC_WATCHFILE: DynamicPriorityPolling
@@ -71,12 +120,22 @@ services:
       CLAMAV_PORT: ${CLAMAV_PORT:-3310}
       CLAMAV_REQUIRED: ${CLAMAV_REQUIRED:-false}
       CLAMAV_TIMEOUT_MS: ${CLAMAV_TIMEOUT_MS:-30000}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
     volumes:
       - ./backend:/app
       - backend_node_modules:/app/node_modules
       - uploads_data:/app/uploads
     depends_on:
       database:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     ports:
       - "4090:4000"
@@ -91,7 +150,7 @@ services:
   backup:
     image: postgres:17-bookworm
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@database:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
       BACKUP_DIR: /backups
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:?Set BACKUP_RETENTION_DAYS in .env}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:?Set BACKUP_INTERVAL_SECONDS in .env}
@@ -134,7 +193,7 @@ services:
       - frontend
       - backend
     ports:
-      - "8090:80"
+      - "8180:80"
     restart: unless-stopped
 
 volumes:
@@ -143,4 +202,3 @@ volumes:
   frontend_node_modules:
   frontend_next:
   uploads_data:
-

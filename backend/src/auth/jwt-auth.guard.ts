@@ -23,7 +23,10 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException("Phiên đăng nhập đã hết hạn.");
     }
     if (payload.sessionId) {
-      const cached = this.realtime.getCachedSession(payload.sessionId);
+      const cached =
+        typeof this.realtime.getCachedSessionAsync === "function"
+          ? await this.realtime.getCachedSessionAsync(payload.sessionId)
+          : this.realtime.getCachedSession(payload.sessionId);
       if (cached && cached.userId === payload.sub) {
         request.user = { ...payload, email: cached.email, role: cached.role };
         return true;

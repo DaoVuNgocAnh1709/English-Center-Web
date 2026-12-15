@@ -1,6 +1,50 @@
 import { Mail, MapPin, Phone } from "lucide-react";
-import { LeadForm } from "@/components/lead-form";
-import { PageHero } from "@/components/page-hero";
+import { LeadForm } from "@/components/marketing/lead-form";
+import { PageHero } from "@/components/layout/page-hero";
 
 export const metadata = { title: "Liên hệ và đăng ký tư vấn" };
-export default function ContactPage() { return <><PageHero kicker="Liên hệ" title="Bắt đầu bằng một buổi trao đổi phù hợp với nhu cầu" description="Để lại thông tin để trung tâm tư vấn chương trình, đánh giá đầu vào và khung giờ học phù hợp."/><section className="py-20 md:py-28"><div className="container-shell grid gap-10 lg:grid-cols-[.75fr_1.25fr]"><div><h2 className="text-2xl font-extrabold text-[#092b4c]">Thông tin trung tâm</h2><p className="mt-4 text-sm leading-7 text-slate-600">Đội ngũ tư vấn và giáo viên của Bright Path English luôn sẵn sàng hỗ trợ phụ huynh và học sinh xếp lịch kiểm tra đầu vào miễn phí.</p><div className="mt-8 grid gap-4">{[[Phone,"Đăng ký tư vấn & hẹn lịch trực tiếp qua biểu mẫu"],[Mail,"lienhe@officestaging.id.vn"],[MapPin,"Hà Nội · Hưng Yên"]].map(([Icon,text])=>{const I=Icon as typeof Phone;return <div key={String(text)} className="soft-card flex items-center gap-4 p-5"><span className="grid h-11 w-11 place-items-center rounded-xl bg-[#fff0f1] text-[#d91f2a]"><I size={19}/></span><strong className="text-sm">{String(text)}</strong></div>})}</div></div><div className="soft-card p-7 md:p-10"><LeadForm/></div></div></section></> }
+
+export default function ContactPage() {
+  return (
+    <>
+      <PageHero
+        kicker="Liên hệ"
+        title="Bắt đầu bằng một buổi trao đổi phù hợp"
+        description="Để lại thông tin để được tư vấn chương trình, kiểm tra đầu vào và lộ trình học tiếng Anh phù hợp nhất."
+      />
+      <section className="py-10 md:py-14">
+        <div className="container-shell grid gap-8 lg:grid-cols-[.78fr_1.22fr]">
+          <div>
+            <h2 className="text-2xl font-extrabold text-[var(--brand-blue-dark)] md:text-3xl">
+              Thông tin hỗ trợ
+            </h2>
+            <p className="mt-4 text-sm leading-7 text-[var(--muted)]">
+              Đội ngũ tư vấn và giáo viên của HECFlash luôn sẵn sàng hỗ trợ phụ huynh và học sinh xếp lịch kiểm tra đầu vào miễn phí.
+            </p>
+            <div className="mt-7 grid gap-4">
+              {(
+                [
+                  [Phone, "Đăng ký tư vấn & hẹn lịch trực tiếp qua biểu mẫu"],
+                  [Mail, "lienhe@officestaging.id.vn"],
+                  [MapPin, "Hà Nội · Hưng Yên"],
+                ] as const
+              ).map(([Icon, text]) => (
+                <div key={text} className="hec-card flex items-center gap-4 p-5">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[var(--brand-red-soft)] text-[var(--brand-red)]">
+                    <Icon size={19} />
+                  </span>
+                  <strong className="text-sm text-[var(--brand-blue-dark)]">
+                    {text}
+                  </strong>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="hec-card p-6 md:p-9">
+            <LeadForm />
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

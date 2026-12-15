@@ -16,8 +16,10 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Moon,
   Plus,
   Search,
+  Sun,
   Upload,
   UserRoundCheck,
   Users,
@@ -28,17 +30,18 @@ import {
   materialCategories,
   schoolLevels,
 } from "@/lib/content-options";
-import { Modal } from "@/components/modal";
+import { Modal } from "@/components/ui/modal";
 import {
   WorkspaceGuidedTour,
   type GuidedTourStep,
-} from "@/components/workspace-guided-tour";
-import { NotificationBell } from "@/components/notification-bell";
-import { ChangePasswordModal } from "@/components/change-password-modal";
+} from "@/components/dashboard/workspace-guided-tour";
+import { NotificationBell } from "@/components/layout/notification-bell";
+import { ChangePasswordModal } from "@/components/auth/change-password-modal";
+import { applyThemeMode, readThemeMode, type ThemeMode } from "@/lib/appearance";
 import { apiFetch } from "@/lib/api-client";
 import { safeExternalUrl } from "@/lib/safe-url";
 import dynamic from "next/dynamic";
-import { Field, Summary } from "./dashboard/ui-primitives";
+import { Field, Summary } from "./ui-primitives";
 import {
   type Role,
   type User,
@@ -58,26 +61,26 @@ import {
   sourceStatusLabels,
   answeredCount,
   formatDate,
-} from "./dashboard/types";
+} from "./types";
 
 const AttemptReview = dynamic(
-  () => import("./dashboard/attempt-review").then((mod) => mod.AttemptReview),
+  () => import("./attempt-review").then((mod) => mod.AttemptReview),
   { ssr: false },
 );
 const StudentsAnalyticsView = dynamic(
-  () => import("./dashboard/student-analytics").then((mod) => mod.StudentsAnalyticsView),
+  () => import("./student-analytics").then((mod) => mod.StudentsAnalyticsView),
   { ssr: false },
 );
 const StudentAnalyticsModal = dynamic(
-  () => import("./dashboard/student-analytics").then((mod) => mod.StudentAnalyticsModal),
+  () => import("./student-analytics").then((mod) => mod.StudentAnalyticsModal),
   { ssr: false },
 );
 const QuestionErrorAnalyticsPanel = dynamic(
-  () => import("./dashboard/student-analytics").then((mod) => mod.QuestionErrorAnalyticsPanel),
+  () => import("./student-analytics").then((mod) => mod.QuestionErrorAnalyticsPanel),
   { ssr: false },
 );
 const AnswerEditor = dynamic(
-  () => import("./dashboard/answer-editor").then((mod) => mod.AnswerEditor),
+  () => import("./answer-editor").then((mod) => mod.AnswerEditor),
   { ssr: false },
 );
 
@@ -154,6 +157,7 @@ export function ContentDashboard({ role }: { role: Role }) {
   const [selectedSourceId, setSelectedSourceId] = useState("");
   const [tourOpen, setTourOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
   const [createExamModalOpen, setCreateExamModalOpen] = useState(false);
   const [createExamMode, setCreateExamMode] = useState<"SOURCE" | "QUICK_TEXT">("SOURCE");
@@ -537,7 +541,9 @@ export function ContentDashboard({ role }: { role: Role }) {
   ] as const;
   if (!user)
     return (
-      <div className="container-shell py-20">Đang tải khu quản trị...</div>
+      <div className="container-shell py-20 text-sm font-semibold text-[var(--muted)]">
+        Đang tải khu quản trị...
+      </div>
     );
   const userInitials = user.fullName.trim().split(/\s+/).slice(-2).map((part) => part[0]?.toUpperCase()).join("");
   const submittedOrGradedAttempts = attempts.filter((item) => item.status !== "DRAFT");
@@ -650,14 +656,23 @@ export function ContentDashboard({ role }: { role: Role }) {
           type="button"
           onClick={goToPublicSite}
           className="flex items-center gap-3 text-left transition hover:opacity-90"
-          aria-label="Về trang chủ Bright Path"
+          aria-label="Về trang chủ HECFlash"
         >
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#d91f2a] text-sm font-black italic text-white">BP</span>
-          <span><strong className="block text-sm tracking-[.04em] text-white">BRIGHT PATH</strong><small className="text-[11px] font-semibold tracking-[.08em] text-white/55">WORKSPACE</small></span>
+          <span className="leading-none">
+            <span className="text-[22px] font-black tracking-[-.045em] text-white">
+              HEC
+            </span>
+            <span className="text-[22px] font-black tracking-[-.045em] text-[#ffbdc2]">
+              Flash.
+            </span>
+            <small className="mt-1 block text-[10px] font-extrabold uppercase tracking-[.16em] text-white/60">
+              {role === "ADMIN" ? "ADMIN WORKSPACE" : "TEACHER WORKSPACE"}
+            </small>
+          </span>
         </button>
-        <div className="mt-7 flex items-center gap-3 border-y border-white/10 py-5">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-xs font-extrabold text-[#082c50]">{userInitials}</span>
-          <div className="min-w-0"><p className="truncate text-sm font-bold text-white">{user.fullName}</p><p className="mt-0.5 truncate text-[11px] text-white/55">{role === "ADMIN" ? "Quản trị trung tâm" : "Giáo viên"}</p></div>
+        <div className="mt-6 flex items-center gap-3 border-y border-white/12 py-4">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-xs font-extrabold text-[#76111e]">{userInitials}</span>
+          <div className="min-w-0"><p className="truncate text-sm font-bold text-white">{user.fullName}</p><p className="mt-0.5 truncate text-[11px] text-white/65">{role === "ADMIN" ? "Quản trị hệ thống" : "Giáo viên chuyên môn"}</p></div>
         </div>
         <button
           type="button"
@@ -683,7 +698,7 @@ export function ContentDashboard({ role }: { role: Role }) {
                 setNotice("");
                 setError("");
               }}
-              className={`mb-1 flex min-w-0 items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-bold transition-colors lg:w-full ${tab === key ? "bg-white text-[#0b3157] shadow-[0_8px_22px_rgba(0,0,0,.12)]" : "text-white/70 hover:bg-white/[.07] hover:text-white"}`}
+              className={`mb-1 flex min-w-0 items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-bold transition-colors lg:w-full ${tab === key ? "bg-white text-[#76111e] shadow-[0_8px_22px_rgba(0,0,0,.15)]" : "text-white/75 hover:bg-white/[.09] hover:text-white"}`}
             >
               <Icon size={18} />
               {label}
@@ -721,17 +736,32 @@ export function ContentDashboard({ role }: { role: Role }) {
           </button>
         </div>
       </aside>
-      <div className="workspace-main px-5 py-7 md:px-10 md:py-9">
-        <div className="mx-auto max-w-6xl">
+      <div className="workspace-main px-5 py-7 md:px-9 md:py-8">
+        <div className="mx-auto max-w-[1400px]">
           <div className="workspace-topbar mb-7">
             <div><h1 className="workspace-title">{nav.find((item) => item[0] === tab)?.[1]}</h1><p className="workspace-subtitle">{tab === "overview" ? "Theo dõi nội dung, học viên và các việc cần xử lý trong một nơi." : tab === "students" ? "Tra cứu từng học viên, số đề đã luyện, phân tích điểm mạnh yếu và lịch sử làm bài." : tab === "exams" ? "Tạo đề từ PDF, rà soát câu hỏi và quản lý trạng thái xuất bản." : tab === "attempts" ? "Theo dõi tiến độ, kết quả tự động và các câu đang chờ chấm tay." : tab === "materials" ? "Tổ chức học liệu theo cấp học, danh mục và trạng thái duyệt." : "Xử lý thông tin mới và cập nhật trạng thái liên hệ."}</p></div>
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <NotificationBell />
+              <button
+                type="button"
+                onClick={() => {
+                  const current = readThemeMode();
+                  const next: ThemeMode = current === "dark" ? "light" : "dark";
+                  setThemeMode(next);
+                  applyThemeMode(next);
+                }}
+                title="Đổi giao diện Sáng / Tối"
+                aria-label="Đổi giao diện Sáng / Tối"
+                className="btn-outline inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-bold"
+              >
+                {themeMode === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+                <span className="hidden xl:inline">{themeMode === "dark" ? "Sáng" : "Tối"}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setPasswordModalOpen(true)}
                 title="Đổi mật khẩu tài khoản"
-                className="btn-outline inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-bold text-[#123d68]"
+                className="btn-outline inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-bold"
               >
                 <KeyRound size={15} />
                 <span className="hidden sm:inline">Đổi mật khẩu</span>
@@ -740,10 +770,10 @@ export function ContentDashboard({ role }: { role: Role }) {
                 type="button"
                 onClick={startGuidedTour}
                 title="Mở hướng dẫn sử dụng từng bước"
-                className="btn-outline inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-bold text-[#123d68]"
+                className="btn-outline inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-bold"
               >
                 <CircleHelp size={15} />
-                <span>Hướng dẫn (?)</span>
+                <span>Hướng dẫn</span>
               </button>
               <button
                 type="button"
@@ -751,9 +781,9 @@ export function ContentDashboard({ role }: { role: Role }) {
                 className="btn-outline hidden sm:inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-bold"
               >
                 <Globe size={14} />
-                <span>Xem trang chủ</span>
+                <span>Trang chủ</span>
               </button>
-              <span className="status-dot hidden md:inline-flex rounded-full bg-white px-4 py-2 text-xs font-bold text-emerald-700 shadow-sm">Hệ thống hoạt động</span>
+              <span className="status-dot hidden lg:inline-flex rounded-full border border-[var(--line)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-bold text-emerald-700">Hoạt động</span>
             </div>
           </div>
           {notice && (

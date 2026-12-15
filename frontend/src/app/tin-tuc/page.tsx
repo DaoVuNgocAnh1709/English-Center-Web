@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { PageHero } from "@/components/page-hero";
+import { PageHero } from "@/components/layout/page-hero";
 import { news } from "@/lib/site-data";
 
 export const metadata = { title: "Tin tức và góc học tập" };

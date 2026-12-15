@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Filter, RotateCcw, Search } from "lucide-react";
-import { PageHero } from "@/components/page-hero";
+import { ArrowRight, RotateCcw, Search } from "lucide-react";
+import { PageHero } from "@/components/layout/page-hero";
 import {
   gradesForLevel,
   gradeLabel,
@@ -71,6 +71,7 @@ export default function LibraryPage() {
         (!type || item.type === type),
     );
   }, [items, search, level, grade, category, type]);
+
   const activeFilters = [search, level, grade, category, type].filter(
     Boolean,
   ).length;
@@ -87,199 +88,177 @@ export default function LibraryPage() {
       <PageHero
         kicker="Kho học liệu"
         title="Thư viện tài liệu dễ tìm, dễ tải"
-        description="Lọc theo từ khóa, cấp học, lớp, danh mục và loại tài liệu. Nội dung chỉ hiển thị sau khi admin kiểm tra."
+        description="Tra cứu nhanh tài liệu PDF, bài giảng Video và chuyên đề ôn tập theo cấp học, lớp và danh mục."
       />
-      <section className="bg-[#f5f7fa] py-12 md:py-16">
-        <div className="container-shell grid items-start gap-7 lg:grid-cols-[280px_minmax(0,1fr)]">
-          <aside className="soft-card overflow-hidden lg:sticky lg:top-24">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <h2 className="flex items-center gap-2 font-extrabold text-[#092b4c]">
-                <Filter size={18} /> Bộ lọc
-                {activeFilters > 0 && (
-                  <span className="rounded-full bg-[#d91f2a] px-2 py-0.5 text-[11px] text-white">
-                    {activeFilters}
-                  </span>
-                )}
-              </h2>
-              <button
-                onClick={reset}
-                className="flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-[#d91f2a]"
+      <section className="py-8 md:py-12">
+        <div className="container-shell">
+          {/* ForumFlash /hoc-lieu single-row pill filter toolbar */}
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="relative min-w-[240px] flex-1 sm:max-w-sm">
+              <Search
+                size={16}
+                className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--muted)]"
+              />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Tìm kiếm tài liệu..."
+                aria-label="Tìm kiếm tài liệu"
+                className="h-11 w-full rounded-full border border-[var(--line)] bg-[var(--surface-card)] pl-10 pr-4 text-sm font-medium text-[var(--text)] outline-none transition focus:border-[var(--brand-red)]"
+              />
+            </label>
+
+            <select
+              aria-label="Lọc theo cấp học"
+              value={level}
+              onChange={(event) => {
+                setLevel(event.target.value);
+                setGrade("");
+              }}
+              className="rounded-full border border-[var(--line)] bg-[var(--surface-card)] px-4 py-2.5 text-sm font-bold leading-snug text-[var(--brand-blue-dark)] outline-none transition focus:border-[var(--brand-red)]"
+            >
+              <option value="">Cấp học: Tất cả</option>
+              {schoolLevels.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+
+            {level && (
+              <select
+                aria-label="Lọc theo lớp"
+                value={grade}
+                onChange={(event) => setGrade(event.target.value)}
+                className="rounded-full border border-[var(--line)] bg-[var(--surface-card)] px-4 py-2.5 text-sm font-bold leading-snug text-[var(--brand-blue-dark)] outline-none transition focus:border-[var(--brand-red)]"
               >
-                <RotateCcw size={13} /> Xóa lọc
+                <option value="">Lớp: Tất cả</option>
+                {gradesForLevel(level).map((item) => (
+                  <option key={item} value={String(item)}>
+                    {gradeLabel(item)}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              aria-label="Lọc theo danh mục"
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              className="rounded-full border border-[var(--line)] bg-[var(--surface-card)] px-4 py-2.5 text-sm font-bold leading-snug text-[var(--brand-blue-dark)] outline-none transition focus:border-[var(--brand-red)]"
+            >
+              <option value="">Nhóm: Tất cả</option>
+              {categoryChoices.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Lọc theo định dạng"
+              value={type}
+              onChange={(event) => setType(event.target.value)}
+              className="rounded-full border border-[var(--line)] bg-[var(--surface-card)] px-4 py-2.5 text-sm font-bold leading-snug text-[var(--brand-blue-dark)] outline-none transition focus:border-[var(--brand-red)]"
+            >
+              <option value="">Định dạng: Tất cả</option>
+              {materialTypes.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+
+            {activeFilters > 0 && (
+              <button
+                type="button"
+                onClick={reset}
+                className="inline-flex h-11 items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--surface-card)] px-4 text-xs font-bold text-[var(--muted)] transition hover:border-[var(--brand-red)] hover:text-[var(--brand-red)]"
+              >
+                <RotateCcw size={13} /> Xóa lọc ({activeFilters})
+              </button>
+            )}
+
+            <span className="ml-auto text-sm font-extrabold tabular-nums text-[var(--muted)]">
+              {loading ? "Đang tải..." : `${filtered.length} tài liệu`}
+            </span>
+          </div>
+
+          {error && (
+            <p role="alert" className="mt-6 rounded-xl bg-red-50 p-4 text-red-700">
+              {error}
+            </p>
+          )}
+
+          {loading ? (
+            <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
+              {[1, 2, 3, 4, 5, 6].map((skeleton) => (
+                <div
+                  key={skeleton}
+                  className="hec-card flex flex-col animate-pulse p-6"
+                >
+                  <div className="flex gap-2">
+                    <div className="h-6 w-20 rounded-full bg-[var(--surface)]" />
+                    <div className="h-6 w-16 rounded-full bg-[var(--surface)]" />
+                  </div>
+                  <div className="mt-4 h-6 w-3/4 rounded bg-[var(--surface)]" />
+                  <div className="mt-3 h-4 w-full rounded bg-[var(--surface)]" />
+                  <div className="mt-6 h-10 w-32 rounded-xl bg-[var(--surface)]" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {filtered.map((item) => (
+                <Link
+                  key={item.id}
+                  href={`/thu-vien/${item.slug}`}
+                  className="hec-card hec-card-hover group flex flex-col p-6"
+                >
+                  <div className="flex flex-wrap gap-2 text-[11px] font-extrabold uppercase tracking-wider">
+                    <span className="rounded-full bg-[var(--brand-red-soft)] px-3 py-1 text-[var(--brand-red)]">
+                      {item.category}
+                    </span>
+                    <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-[var(--brand-blue-dark)]">
+                      {item.grade !== null
+                        ? gradeLabel(item.grade)
+                        : typeLabel(item.type)}
+                    </span>
+                  </div>
+                  <h3 className="mt-4 text-xl font-extrabold text-[var(--brand-blue-dark)] transition-colors group-hover:text-[var(--brand-red)]">
+                    {item.title}
+                  </h3>
+                  <p className="mt-2.5 flex-1 text-sm leading-6 text-[var(--muted)]">
+                    {item.summary}
+                  </p>
+                  <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-extrabold text-[var(--brand-red)]">
+                    Xem tài liệu
+                    <ArrowRight
+                      size={14}
+                      className="transition-transform group-hover:translate-x-1"
+                    />
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+
+          {!loading && !filtered.length && !error && (
+            <div className="hec-card mt-8 p-10 text-center">
+              <h3 className="text-lg font-extrabold text-[var(--brand-blue-dark)]">
+                Không có tài liệu phù hợp
+              </h3>
+              <p className="mt-2 text-sm text-[var(--muted)]">
+                Hãy bỏ bớt điều kiện hoặc thử một từ khóa khác.
+              </p>
+              <button onClick={reset} className="btn-outline mt-5">
+                Xóa toàn bộ bộ lọc
               </button>
             </div>
-            <div className="space-y-5 p-5">
-              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                Tìm tài liệu
-                <span className="relative mt-2 block">
-                  <Search
-                    size={16}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                  />
-                  <input
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    className="field-control py-3 pl-10 pr-3 text-sm font-medium normal-case tracking-normal"
-                    placeholder="Tên hoặc nội dung..."
-                  />
-                </span>
-              </label>
-              <FilterSelect
-                label="Cấp học"
-                value={level}
-                onChange={(value) => {
-                  setLevel(value);
-                  setGrade("");
-                }}
-                options={schoolLevels.map((item) => ({
-                  value: item.value,
-                  label: item.label,
-                }))}
-              />
-              <FilterSelect
-                label="Lớp"
-                value={grade}
-                onChange={setGrade}
-                disabled={!level}
-                options={gradesForLevel(level).map((item) => ({
-                  value: String(item),
-                  label: gradeLabel(item),
-                }))}
-              />
-              <FilterSelect
-                label="Danh mục"
-                value={category}
-                onChange={setCategory}
-                options={categoryChoices.map((item) => ({
-                  value: item,
-                  label: item,
-                }))}
-              />
-              <FilterSelect
-                label="Loại tài liệu"
-                value={type}
-                onChange={setType}
-                options={[...materialTypes]}
-              />
-            </div>
-          </aside>
-
-          <div className="min-w-0">
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h2 className="text-2xl font-extrabold text-[#092b4c] tabular-nums">
-                  {loading ? "Đang tải tài liệu..." : `${filtered.length} tài liệu phù hợp`}
-                </h2>
-              </div>
-              {activeFilters > 0 && (
-                <p className="text-xs text-slate-500">
-                  Đang áp dụng {activeFilters} điều kiện lọc
-                </p>
-              )}
-            </div>
-            {error && (
-              <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">
-                {error}
-              </p>
-            )}
-            {loading ? (
-              <div className="grid gap-5 xl:grid-cols-2" aria-busy="true">
-                {[1, 2, 3, 4].map((skeleton) => (
-                  <div
-                    key={skeleton}
-                    className="soft-card flex flex-col animate-pulse p-6"
-                  >
-                    <div className="flex gap-2">
-                      <div className="h-6 w-20 rounded-full bg-slate-200" />
-                      <div className="h-6 w-16 rounded-full bg-slate-100" />
-                    </div>
-                    <div className="mt-4 h-6 w-3/4 rounded bg-slate-200" />
-                    <div className="mt-3 h-4 w-full rounded bg-slate-100" />
-                    <div className="mt-2 h-4 w-2/3 rounded bg-slate-100" />
-                    <div className="mt-6 h-11 w-full rounded-[10px] bg-slate-100" />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="grid gap-5 xl:grid-cols-2">
-                {filtered.map((item) => (
-                  <article key={item.id} className="soft-card flex flex-col p-6">
-                    <div className="flex flex-wrap gap-2 text-[11px] font-extrabold uppercase tracking-wider">
-                      <span className="rounded-full bg-red-50 px-3 py-1 text-[#d91f2a]">
-                        {item.category}
-                      </span>
-                      <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">
-                        {item.grade !== null
-                          ? gradeLabel(item.grade)
-                          : typeLabel(item.type)}
-                      </span>
-                    </div>
-                    <h3 className="mt-4 text-xl font-extrabold text-[#092b4c]">
-                      {item.title}
-                    </h3>
-                    <p className="mt-3 flex-1 text-sm leading-7 text-slate-600">
-                      {item.summary}
-                    </p>
-                    <Link
-                      className="btn-outline mt-5"
-                      href={`/thu-vien/${item.slug}`}
-                    >
-                      Xem tài liệu →
-                    </Link>
-                  </article>
-                ))}
-              </div>
-            )}
-            {!loading && !filtered.length && !error && (
-              <div className="soft-card p-10 text-center">
-                <h3 className="font-extrabold text-[#092b4c]">
-                  Không có tài liệu phù hợp
-                </h3>
-                <p className="mt-2 text-sm text-slate-500">
-                  Hãy bỏ bớt điều kiện hoặc thử một từ khóa khác.
-                </p>
-                <button onClick={reset} className="btn-outline mt-5">
-                  Xóa toàn bộ bộ lọc
-                </button>
-              </div>
-            )}
-          </div>
+          )}
         </div>
       </section>
     </>
-  );
-}
-
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-  disabled,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: readonly { value: string; label: string }[];
-  disabled?: boolean;
-}) {
-  return (
-    <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600">
-      {label}
-      <select
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        className="field-control mt-2 p-3 text-sm font-semibold normal-case tracking-normal disabled:bg-slate-100 disabled:text-slate-400"
-      >
-        <option value="">Tất cả</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 

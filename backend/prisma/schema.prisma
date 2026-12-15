@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
@@ -144,8 +145,9 @@ model User {
   fullName          String
   role              Role             @default(STUDENT)
   isActive          Boolean          @default(true)
-  refreshSessions   RefreshSession[]
-  enrollments       Enrollment[]
+  refreshSessions     RefreshSession[]
+  passwordResetTokens PasswordResetToken[]
+  enrollments         Enrollment[]
   examSources       ExamSource[]
   exams             Exam[]
   examAttempts      ExamAttempt[]
@@ -165,6 +167,19 @@ model RefreshSession {
   createdAt DateTime  @default(now())
 
   @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
   @@index([expiresAt])
 }
 

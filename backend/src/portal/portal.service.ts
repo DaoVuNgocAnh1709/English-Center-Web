@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { AttemptStatus, QuestionKind, Role } from "@prisma/client";
 import { AccessPayload } from "../auth/auth.types";
-import { isScoringAnswerMatch } from "../content/content.service";
+import { isScoringAnswerMatch } from "../content/scoring.util";
 import { PrismaService } from "../prisma/prisma.service";
 
 @Injectable()
@@ -196,6 +196,42 @@ export class PortalService {
           )
         : 0;
 
+      // Real XP & Weekly Streak computed from completed attempts
+      const totalCorrectQuestions = Array.from(skillStats.values()).reduce(
+        (sum, s) => sum + s.correct,
+        0,
+      );
+      const xp = completed.length * 120 + totalCorrectQuestions * 15;
+
+      const dayKey = (date: Date) =>
+        `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      const activityDays = new Set<string>();
+      for (const a of attempts) {
+        activityDays.add(dayKey(new Date(a.submittedAt || a.updatedAt)));
+      }
+      // Compute consecutive streak ending today or yesterday
+      const today = new Date();
+      let streakDays = 0;
+      const cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      if (!activityDays.has(dayKey(cursor))) {
+        cursor.setDate(cursor.getDate() - 1);
+      }
+      while (activityDays.has(dayKey(cursor))) {
+        streakDays += 1;
+        cursor.setDate(cursor.getDate() - 1);
+      }
+      // Compute current week Mon(0)..Sun(6) active flags
+      const dow = (today.getDay() + 6) % 7; // Monday = 0, Sunday = 6
+      const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - dow);
+      const weekActivity = Array.from({ length: 7 }, (_, idx) => {
+        const d = new Date(monday);
+        d.setDate(monday.getDate() + idx);
+        return {
+          active: activityDays.has(dayKey(d)),
+          isToday: idx === dow,
+        };
+      });
+
       return {
         user,
         enrollments,
@@ -203,6 +239,11 @@ export class PortalService {
         recentAttempts,
         skillBreakdown,
         mistakes,
+        gamification: {
+          xp,
+          streakDays,
+          weekActivity,
+        },
         metrics: {
           courses: enrollments.length,
           averageProgress: enrollments.length

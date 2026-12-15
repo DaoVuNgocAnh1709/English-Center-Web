@@ -21,7 +21,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { gradeLabel } from "@/lib/content-options";
-import { Modal } from "@/components/modal";
+import { Modal } from "@/components/ui/modal";
 import { apiFetch } from "@/lib/api-client";
 import {
   cleanQuestionPrompt,

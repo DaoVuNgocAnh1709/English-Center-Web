@@ -3,10 +3,10 @@ import { join } from "path";
 import { ExtractionProvider, QuestionKind, SourceImportStatus } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { ContentService } from "./content.service";
-import { extractPdfWithOcr } from "./question-importer";
+import { extractPdfWithOcr } from "./importers/question-importer";
 
-jest.mock("./question-importer", () => ({
-  ...jest.requireActual("./question-importer"),
+jest.mock("./importers/question-importer", () => ({
+  ...jest.requireActual("./importers/question-importer"),
   extractPdfWithOcr: jest.fn(),
 }));
 

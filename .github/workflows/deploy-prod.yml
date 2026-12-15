@@ -6,6 +6,10 @@ on:
       - prod
   workflow_dispatch:
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   test:
     name: Test & Lint Quality Gate
@@ -38,45 +42,114 @@ jobs:
           npm run typecheck
           npm run lint
 
-  deploy:
-    name: Deploy to AWS EC2
+  build-images:
+    name: Build Production Docker Images (GHCR)
     needs: [test]
     runs-on: ubuntu-latest
+    outputs:
+      image_prefix: ${{ steps.meta.outputs.image_prefix }}
     steps:
-      - name: SSH to EC2 & Deploy
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Compute lowercase GHCR image prefix
+        id: meta
+        run: |
+          REPO_LOWER=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          echo "image_prefix=ghcr.io/${REPO_LOWER}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push Backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          target: production
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image_prefix }}-backend:prod
+            ${{ steps.meta.outputs.image_prefix }}-backend:${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Build & push Frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          target: production
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=/api
+          tags: |
+            ${{ steps.meta.outputs.image_prefix }}-frontend:prod
+            ${{ steps.meta.outputs.image_prefix }}-frontend:${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+  deploy:
+    name: Pull & Deploy to AWS EC2 (t2.micro Zero-Build)
+    needs: [build-images]
+    runs-on: ubuntu-latest
+    steps:
+      - name: SSH to EC2 & Deploy Pre-Built Images
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_IMAGE_PREFIX: ${{ needs.build-images.outputs.image_prefix }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           port: 22
+          envs: GHCR_USER,GHCR_TOKEN,GHCR_IMAGE_PREFIX
           script_stop: true
-          command_timeout: 30m
+          command_timeout: 15m
           script: |
-            echo "🚀 [Deploy] Starting Production Deployment..."
+            echo "🚀 [Deploy] Starting Zero-Build Production Deployment on EC2..."
             cd /opt/english-center
 
-            echo "📥 [Deploy] Pulling latest changes from branch prod..."
+            echo "📥 [Deploy] Pulling latest config from branch prod..."
             git fetch origin prod
             git reset --hard origin/prod
 
-            echo "🐳 [Deploy] Building & restarting Docker containers..."
-            DOCKER_BUILDKIT=1 docker compose -f compose.yaml -f compose.production.yaml up -d --build --remove-orphans
+            echo "🔐 [Deploy] Logging into GHCR..."
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+
+            echo "🐳 [Deploy] Pulling pre-built Docker images (0% CPU compile on t2.micro)..."
+            export GHCR_IMAGE_PREFIX="$GHCR_IMAGE_PREFIX"
+            export IMAGE_TAG="prod"
+            docker compose -f compose.yaml -f compose.production.yaml pull backend frontend redis pgbouncer nginx database backup
+
+            echo "🔄 [Deploy] Restarting containers with t2.micro memory caps..."
+            docker compose -f compose.yaml -f compose.production.yaml up -d --no-build --remove-orphans
 
             echo "⏳ [Deploy] Waiting for backend container to be healthy..."
-            for i in $(seq 1 18); do
+            for i in $(seq 1 24); do
               if docker compose -f compose.yaml -f compose.production.yaml ps backend | grep -q "healthy"; then
                 echo "✅ Backend container is healthy!"
                 break
               fi
-              echo "Waiting for backend health check ($i/18)..."
+              echo "Waiting for backend health check ($i/24)..."
               sleep 5
             done
 
             echo "🌱 [Deploy] Verifying Database Seeding (Admin, Teachers, Courses, Materials)..."
             docker compose -f compose.yaml -f compose.production.yaml exec -T backend node prisma/seed.js
 
-            echo "🧹 [Deploy] Cleaning up unused Docker images..."
+            echo "📊 [Deploy] Current container memory usage:"
+            docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}"
+
+            echo "🧹 [Deploy] Logging out of GHCR & pruning unused images..."
+            docker logout ghcr.io
             docker image prune -f
 
             echo "🎉 [Deploy] Production deployment to https://officestaging.id.vn completed successfully!"

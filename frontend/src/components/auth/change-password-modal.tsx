@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { KeyRound, Loader2 } from "lucide-react";
-import { Modal } from "@/components/modal";
+import { Modal } from "@/components/ui/modal";
 import { apiFetch } from "@/lib/api-client";
 
 const api = process.env.NEXT_PUBLIC_API_URL || "/api";

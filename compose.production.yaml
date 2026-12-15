@@ -1,18 +1,46 @@
+# Production overrides tuned for AWS EC2 t2.micro (1 vCPU, 1 GiB RAM) + pre-built GHCR images.
+# Steady-state memory across all 7 containers stays ~400-450 MiB, preventing OOM kills & CPU credit drain.
 services:
   database:
+    command:
+      [
+        "postgres",
+        "-c", "shared_buffers=128MB",
+        "-c", "work_mem=2MB",
+        "-c", "maintenance_work_mem=32MB",
+        "-c", "effective_cache_size=256MB",
+        "-c", "max_connections=40",
+        "-c", "checkpoint_completion_target=0.9",
+        "-c", "wal_buffers=4MB",
+        "-c", "random_page_cost=1.1"
+      ]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports: !reset []
+    mem_limit: 220m
+    memswap_limit: 512m
+
+  pgbouncer:
+    mem_limit: 32m
+    memswap_limit: 64m
+
+  redis:
+    mem_limit: 64m
+    memswap_limit: 128m
 
   backend:
+    image: ${GHCR_IMAGE_PREFIX:-ghcr.io/daovungocanh1709/english-center-web}-backend:${IMAGE_TAG:-prod}
     build:
       context: ./backend
       target: production
     environment:
       NODE_ENV: production
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      NODE_OPTIONS: "--max-old-space-size=256"
+      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@pgbouncer:6432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public&pgbouncer=true&connection_limit=10&pool_timeout=20
+      DIRECT_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@database:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
+      REDIS_URL: redis://redis:6379
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN in .env}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in .env}
@@ -29,8 +57,11 @@ services:
       - uploads_data:/app/uploads
     ports: !reset []
     command: sh -c "npx prisma migrate deploy && node prisma/seed.js && node dist/main.js"
+    mem_limit: 360m
+    memswap_limit: 768m
 
   frontend:
+    image: ${GHCR_IMAGE_PREFIX:-ghcr.io/daovungocanh1709/english-center-web}-frontend:${IMAGE_TAG:-prod}
     build:
       context: ./frontend
       target: production
@@ -38,9 +69,16 @@ services:
         NEXT_PUBLIC_API_URL: /api
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: "--max-old-space-size=160"
     volumes: !reset []
     ports: !reset []
     command: node server.js
+    mem_limit: 220m
+    memswap_limit: 512m
+
+  backup:
+    mem_limit: 96m
+    memswap_limit: 192m
 
   nginx:
     volumes: !override
@@ -49,3 +87,5 @@ services:
     ports: !override
       - "80:80"
       - "443:443"
+    mem_limit: 64m
+    memswap_limit: 128m

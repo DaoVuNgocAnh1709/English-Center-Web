@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Check, HeartHandshake, Route, ShieldCheck } from "lucide-react";
-import { PageHero } from "@/components/page-hero";
+import { PageHero } from "@/components/layout/page-hero";
 
 export const metadata = { title: "Về trung tâm" };
 

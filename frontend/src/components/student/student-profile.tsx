@@ -21,7 +21,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ChangePasswordModal } from "@/components/change-password-modal";
+import { ChangePasswordModal } from "@/components/auth/change-password-modal";
 import { apiFetch } from "@/lib/api-client";
 import { renderFormattedText, stripFormattedText } from "@/lib/formatted-text";
 import { safeExternalUrl } from "@/lib/safe-url";
@@ -163,7 +163,7 @@ export function StudentProfile() {
   const visibleMistakes = showAllMistakes ? mistakes : mistakes.slice(0, 5);
 
   return (
-    <section className="bg-[#f3f6fa] pb-12 pt-10">
+    <section className="pb-12 pt-8">
       <div className="container-shell">
         <div className="surface-panel px-6 py-7 md:px-9 md:py-8">
           <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
@@ -291,7 +291,11 @@ export function StudentProfile() {
                 Thông tin cá nhân được trung tâm quản lý. Bạn có thể tự đổi mật khẩu bất cứ lúc nào.
               </p>
             </div>
-            <Link href="/luyen-de" className="btn-primary mt-5 w-full">
+            <Link href="/on-tap" className="btn-primary mt-5 w-full">
+              <RotateCcw size={16} />
+              Mở trang Ôn tập
+            </Link>
+            <Link href="/luyen-de" className="btn-outline mt-2.5 w-full">
               <PlayCircle size={17} />
               Luyện đề ngay
             </Link>

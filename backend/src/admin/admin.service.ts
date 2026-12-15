@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { CourseStatus, EnrollmentStatus, LeadStatus, Role } from "@prisma/client";
 import * as argon2 from "argon2";
 import { PrismaService } from "../prisma/prisma.service";
+import { RealtimeService } from "../realtime/realtime.service";
 
 function normalizeExternalUrl(raw?: string | null): string | null {
   if (!raw || typeof raw !== "string") return null;
@@ -22,7 +23,10 @@ function normalizeExternalUrl(raw?: string | null): string | null {
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly realtime?: RealtimeService,
+  ) {}
   async overview() {
     const [students, courses, materials, leads] = await Promise.all([
       this.prisma.user.count({ where: { role: "STUDENT", isActive: true } }), this.prisma.course.count(), this.prisma.material.count(), this.prisma.lead.count({ where: { status: "NEW" } }),
@@ -70,7 +74,7 @@ export class AdminService {
       .replace(/(^-|-$)/g, "")
       .slice(0, 60) || "khoa-hoc";
     const slug = `${base}-${Date.now().toString(36)}`;
-    return this.prisma.course.create({
+    const created = await this.prisma.course.create({
       data: {
         slug,
         title: body.title.trim().slice(0, 160),
@@ -82,6 +86,8 @@ export class AdminService {
         status: body.status && Object.values(CourseStatus).includes(body.status) ? body.status : CourseStatus.PUBLISHED,
       },
     });
+    this.realtime?.invalidatePublicCache("courses:");
+    return created;
   }
 
   async updateCourseStatus(id: string, status: CourseStatus) {
@@ -90,14 +96,16 @@ export class AdminService {
     }
     const existing = await this.prisma.course.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Không tìm thấy khóa học.");
-    return this.prisma.course.update({ where: { id }, data: { status } });
+    const updated = await this.prisma.course.update({ where: { id }, data: { status } });
+    this.realtime?.invalidatePublicCache("courses:");
+    return updated;
   }
 
   async addLesson(courseId: string, body: { title: string; summary?: string; driveUrl?: string; youtubeUrl?: string }) {
     if (!body?.title?.trim()) throw new BadRequestException("Vui lòng nhập tên bài học.");
     const course = await this.prisma.course.findUnique({ where: { id: courseId }, include: { lessons: true } });
     if (!course) throw new NotFoundException("Không tìm thấy khóa học.");
-    return this.prisma.lesson.create({
+    const lesson = await this.prisma.lesson.create({
       data: {
         courseId,
         title: body.title.trim().slice(0, 160),
@@ -107,6 +115,8 @@ export class AdminService {
         sortOrder: course.lessons.length + 1,
       },
     });
+    this.realtime?.invalidatePublicCache("courses:");
+    return lesson;
   }
 
   users() {

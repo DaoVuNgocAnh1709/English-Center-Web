@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, Check, Clock, Users } from "lucide-react";
-import { PageHero } from "@/components/page-hero";
+import { PageHero } from "@/components/layout/page-hero";
 import { courses as staticCourses } from "@/lib/site-data";
 
 export function generateStaticParams() {

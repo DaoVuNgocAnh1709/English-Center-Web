@@ -36,14 +36,13 @@ export function TeacherApplicationForm() {
   return (
     <form
       onSubmit={submit}
-      className="soft-card grid gap-4 p-6 md:grid-cols-2 md:p-8"
+      className="grid gap-4 md:grid-cols-2"
     >
-      <h2 className="text-xl font-extrabold text-[#092b4c] md:col-span-2">
+      <h2 className="text-xl font-extrabold text-[var(--brand-blue-dark)] md:col-span-2">
         Đăng ký ứng tuyển giáo viên
       </h2>
-      <p className="text-sm text-slate-500 md:col-span-2">
-        Chị chủ trung tâm sẽ xem thông tin và liên hệ trực tiếp. Form này không
-        tạo tài khoản giáo viên.
+      <p className="text-sm text-[var(--muted)] md:col-span-2">
+        Đội ngũ phụ trách chuyên môn của HECFlash sẽ xem hồ sơ và liên hệ trực tiếp với bạn.
       </p>
       <Field name="fullName" label="Họ và tên" required />
       <Field name="phone" label="Số điện thoại" type="tel" required />
@@ -57,7 +56,8 @@ export function TeacherApplicationForm() {
       <Field
         name="experience"
         label="Kinh nghiệm giảng dạy"
-        placeholder="Ví dụ: 2 năm dạy THCS"
+        placeholder="Ví dụ: 2 năm dạy tiếng Anh THCS / THPT"
+        className="md:col-span-2"
         required
       />
       <label className="text-sm font-semibold md:col-span-2">
@@ -95,16 +95,18 @@ export function TeacherApplicationForm() {
 function Field({
   name,
   label,
+  className = "",
   ...props
 }: {
   name: string;
   label: string;
+  className?: string;
   required?: boolean;
   type?: string;
   placeholder?: string;
 }) {
   return (
-    <label className="text-sm font-semibold">
+    <label className={`text-sm font-semibold ${className}`}>
       {label}
       <input name={name} className="field-control mt-2 p-3" {...props} />
     </label>
