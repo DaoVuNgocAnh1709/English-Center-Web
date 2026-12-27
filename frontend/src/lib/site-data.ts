@@ -39,7 +39,7 @@ export const news = [
       "Học theo cụm và câu: thay vì chỉ nhớ “decision”, hãy nhớ “make a decision” và đặt một câu về chính bản thân. Câu càng gần với trải nghiệm thật, càng dễ nhớ.",
       "Ôn lặp lại ngắt quãng: xem lại từ mới sau 1 ngày, 3 ngày, 1 tuần và 2 tuần. Mỗi lần ôn chỉ mất vài phút nhưng giúp chuyển từ vựng vào trí nhớ dài hạn.",
       "Chủ động sử dụng: viết nhật ký ngắn, nói lại nội dung bài đọc bằng lời của mình, hoặc dạy lại cho bạn cùng lớp. Dùng từ là cách kiểm tra mình đã thật sự hiểu hay chưa.",
-      "Tại Bright Path, mỗi buổi học đều có phần ôn từ vựng của buổi trước qua trò chơi và tình huống giao tiếp, giúp học viên nhớ lâu mà không áp lực.",
+      "Tại HannahCenter, mỗi buổi học đều có phần ôn từ vựng của buổi trước qua trò chơi và tình huống giao tiếp, giúp học viên nhớ lâu mà không áp lực.",
     ],
   },
   {
@@ -49,7 +49,7 @@ export const news = [
     title: "Một buổi học giao tiếp tại trung tâm diễn ra như thế nào?",
     excerpt: "Khám phá cách giáo viên tạo cơ hội để mọi học viên đều được nói và nhận phản hồi.",
     body: [
-      "Một buổi học giao tiếp tại Bright Path kéo dài khoảng 90 phút và được thiết kế để mỗi học viên đều có thời gian nói thực tế, không chỉ ngồi nghe.",
+      "Một buổi học giao tiếp tại HannahCenter kéo dài khoảng 90 phút và được thiết kế để mỗi học viên đều có thời gian nói thực tế, không chỉ ngồi nghe.",
       "Khởi động (10 phút): trò chơi ngắn hoặc câu hỏi mở về chủ đề trong ngày giúp học viên làm quen và mạnh dạn hơn.",
       "Đầu vào ngôn ngữ (20 phút): giáo viên giới thiệu từ vựng, mẫu câu qua video, hình ảnh hoặc đoạn hội thoại mẫu.",
       "Thực hành theo cặp và nhóm (40 phút): học viên đóng vai, phỏng vấn nhau, giải quyết tình huống. Giáo viên đi từng nhóm để lắng nghe và gợi ý.",

@@ -160,7 +160,16 @@ export function ContentDashboard({ role }: { role: Role }) {
   const [themeMode, setThemeMode] = useState<ThemeMode>("light");
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
   const [createExamModalOpen, setCreateExamModalOpen] = useState(false);
-  const [createExamMode, setCreateExamMode] = useState<"SOURCE" | "QUICK_TEXT">("SOURCE");
+  const [createExamMode, setCreateExamMode] = useState<"DIRECT_FILE" | "SOURCE" | "QUICK_TEXT">("DIRECT_FILE");
+  const [directFile, setDirectFile] = useState<File | null>(null);
+  const [directProbe, setDirectProbe] = useState<{
+    fileName: string;
+    extension: string;
+    mimeType: string;
+    pageCount: number;
+  } | null>(null);
+  const [probingDirectFile, setProbingDirectFile] = useState(false);
+  const [directTitle, setDirectTitle] = useState("");
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
   const [examSearch, setExamSearch] = useState("");
   const [examStatusFilter, setExamStatusFilter] = useState<"ALL" | "PUBLISHED" | "REVIEW" | "DRAFT">("ALL");
@@ -316,6 +325,87 @@ export function ContentDashboard({ role }: { role: Role }) {
       setCreateExamModalOpen(false);
     }
   }
+  async function handleDirectFilePick(file: File | null) {
+    setDirectFile(file);
+    setDirectProbe(null);
+    setError("");
+    if (!file) return;
+    if (!directTitle.trim()) {
+      setDirectTitle(file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 120));
+    }
+    setProbingDirectFile(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await request("/staff/content/sources/probe", {
+        method: "POST",
+        body: fd,
+      });
+      setDirectProbe(res);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không đọc được tệp này.");
+      setDirectFile(null);
+    } finally {
+      setProbingDirectFile(false);
+    }
+  }
+
+  async function importExamDirect(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!directFile) {
+      setError("Vui lòng chọn tệp Excel (.xlsx), Word (.docx) hoặc PDF.");
+      return;
+    }
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const rawSummary = String(data.get("summary") || "").trim();
+    const audioUrl = String(data.get("audioUrl") || "").trim();
+    const transcript = String(data.get("transcript") || "").trim();
+    const fullSummary = [
+      rawSummary,
+      audioUrl ? `![Audio](${audioUrl})` : "",
+      transcript ? `[TRANSCRIPT]\n${transcript}\n[/TRANSCRIPT]` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    const uploadForm = new FormData();
+    uploadForm.append("file", directFile);
+    uploadForm.append("title", String(data.get("title") || directTitle).trim());
+    uploadForm.append("summary", fullSummary);
+    uploadForm.append("schoolLevel", String(data.get("schoolLevel") || "MIDDLE"));
+    uploadForm.append("grade", String(data.get("grade") || "9"));
+    uploadForm.append("durationMinutes", String(data.get("durationMinutes") || "45"));
+    uploadForm.append("startPage", String(data.get("startPage") || "1"));
+    uploadForm.append(
+      "endPage",
+      String(data.get("endPage") || directProbe?.pageCount || "1"),
+    );
+    uploadForm.append("answerText", String(data.get("answerText") || ""));
+    uploadForm.append("showAnswers", data.get("showAnswers") === "on" ? "true" : "false");
+    uploadForm.append("extractQuestions", "true");
+
+    const isExcel = directProbe?.extension === "xlsx";
+    if (
+      await action(
+        () =>
+          request("/staff/content/exams/import-file", {
+            method: "POST",
+            body: uploadForm,
+          }),
+        isExcel
+          ? "Đã nhập đề từ Excel thành công! Bạn có thể mở Soạn câu hỏi để rà soát ngay."
+          : "Đã tạo đề từ tệp! AI đang chuẩn hóa câu hỏi trong nền (1 lượt duy nhất, không lặp câu).",
+      )
+    ) {
+      form.reset();
+      setDirectFile(null);
+      setDirectProbe(null);
+      setDirectTitle("");
+      setCreateExamModalOpen(false);
+    }
+  }
+
   async function quickCreateExam(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -545,7 +635,11 @@ export function ContentDashboard({ role }: { role: Role }) {
         Đang tải khu quản trị...
       </div>
     );
-  const userInitials = user.fullName.trim().split(/\s+/).slice(-2).map((part) => part[0]?.toUpperCase()).join("");
+  const nameParts = user.fullName.trim().split(/\s+/).filter(Boolean);
+  const userInitials =
+    nameParts.length >= 2
+      ? `${nameParts[0][0] ?? ""}${nameParts[nameParts.length - 1][0] ?? ""}`.toUpperCase()
+      : (nameParts[0]?.slice(0, 2) ?? "AD").toUpperCase();
   const submittedOrGradedAttempts = attempts.filter((item) => item.status !== "DRAFT");
   const pendingGradingAttempts = attempts.filter((item) => item.status === "SUBMITTED");
   const draftAttempts = attempts.filter((item) => item.status === "DRAFT");
@@ -651,43 +745,43 @@ export function ContentDashboard({ role }: { role: Role }) {
 
   return (
     <div className="workspace-shell">
-      <aside className="workspace-sidebar relative shrink-0 px-5 py-6 lg:pb-24">
+      <aside className="workspace-sidebar relative flex shrink-0 flex-col px-5 py-6">
         <button
           type="button"
           onClick={goToPublicSite}
-          className="flex items-center gap-3 text-left transition hover:opacity-90"
-          aria-label="Về trang chủ HECFlash"
+          className="flex items-center gap-2.5 text-left transition hover:opacity-95"
+          aria-label="Về trang chủ HannahCenter"
         >
           <span className="leading-none">
-            <span className="text-[22px] font-black tracking-[-.045em] text-white">
-              HEC
+            <span className="font-display text-[21px] font-extrabold tracking-[-.02em] text-white">
+              Hannah
             </span>
-            <span className="text-[22px] font-black tracking-[-.045em] text-[#ffbdc2]">
-              Flash.
+            <span className="font-display text-[21px] font-extrabold tracking-[-.02em] text-[#ffe27a]">
+              Center.
             </span>
-            <small className="mt-1 block text-[10px] font-extrabold uppercase tracking-[.16em] text-white/60">
-              {role === "ADMIN" ? "ADMIN WORKSPACE" : "TEACHER WORKSPACE"}
+            <small className="mt-1 block text-[10px] font-extrabold uppercase tracking-[.16em] text-white/75">
+              {role === "ADMIN" ? "HANNAH TOOL · ADMIN" : "HANNAH TOOL · TEACHER"}
             </small>
           </span>
         </button>
-        <div className="mt-6 flex items-center gap-3 border-y border-white/12 py-4">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-xs font-extrabold text-[#76111e]">{userInitials}</span>
-          <div className="min-w-0"><p className="truncate text-sm font-bold text-white">{user.fullName}</p><p className="mt-0.5 truncate text-[11px] text-white/65">{role === "ADMIN" ? "Quản trị hệ thống" : "Giáo viên chuyên môn"}</p></div>
+        <div className="mt-5 flex items-center gap-3 border-y border-white/20 py-4">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border-2 border-[#ffe27a]/60 bg-white font-display text-xs font-extrabold text-[#c81e30]">{userInitials}</span>
+          <div className="min-w-0"><p className="truncate font-display text-sm font-extrabold text-white">{user.fullName}</p><p className="mt-0.5 truncate text-[11px] font-semibold text-white/80">{role === "ADMIN" ? "Quản trị hệ thống" : "Giáo viên chuyên môn"}</p></div>
         </div>
         <button
           type="button"
           onClick={goToPublicSite}
-          className="mt-3.5 mb-2 flex w-full items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-white/20 hover:border-white/25"
+          className="mt-3.5 mb-2 flex w-full items-center justify-between gap-2 rounded-2xl border-2 border-white/25 bg-white/12 px-3.5 py-2.5 font-display text-xs font-extrabold text-white transition hover:bg-white/22 hover:border-white/40"
         >
           <span className="flex items-center gap-2">
-            <Globe size={15} className="text-white/80" />
+            <Globe size={15} className="text-[#ffe27a]" />
             <span>Xem website công khai</span>
           </span>
-          <ExternalLink size={13} className="text-white/60" />
+          <ExternalLink size={13} className="text-white/75" />
         </button>
         <nav
           data-tour="tour-sidebar-nav"
-          className="mt-4 grid grid-cols-2 gap-2 lg:block"
+          className="mt-3 grid grid-cols-2 gap-1.5 lg:block"
           aria-label="Chức năng quản trị"
         >
           {nav.map(([key, label, Icon]) => (
@@ -698,23 +792,23 @@ export function ContentDashboard({ role }: { role: Role }) {
                 setNotice("");
                 setError("");
               }}
-              className={`mb-1 flex min-w-0 items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-bold transition-colors lg:w-full ${tab === key ? "bg-white text-[#76111e] shadow-[0_8px_22px_rgba(0,0,0,.15)]" : "text-white/75 hover:bg-white/[.09] hover:text-white"}`}
+              className={`mb-1 flex min-w-0 items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left font-display text-sm font-extrabold transition-all lg:w-full ${tab === key ? "bg-white text-[#c81e30] shadow-[0_4px_0_rgba(159,27,42,0.35)]" : "text-white/85 hover:bg-white/14 hover:text-white"}`}
             >
               <Icon size={18} />
-              {label}
+              <span className="truncate">{label}</span>
             </button>
           ))}
         </nav>
-        <div className="mt-6 flex items-center justify-between gap-2 border-t border-white/10 pt-4 lg:absolute lg:bottom-4 lg:left-5 lg:right-5 lg:mt-0">
+        <div className="mt-6 flex items-center justify-between gap-2 border-t border-white/20 pt-4 lg:mt-auto">
           <button
             type="button"
             data-tour="tour-help-trigger"
             onClick={startGuidedTour}
             title="Hướng dẫn sử dụng (Spotlight Tour)"
             aria-label="Hướng dẫn sử dụng"
-            className="flex min-h-10 items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:border-purple-400/50 hover:bg-purple-500/25"
+            className="flex min-h-10 items-center gap-2 rounded-2xl border-2 border-white/20 bg-white/12 px-3 py-2 font-display text-xs font-extrabold text-white transition hover:border-[#ffe27a]/60 hover:bg-white/20"
           >
-            <CircleHelp size={17} className="text-purple-200" />
+            <CircleHelp size={17} className="text-[#ffe27a]" />
             <span>Hướng dẫn</span>
           </button>
           <button
@@ -729,7 +823,7 @@ export function ContentDashboard({ role }: { role: Role }) {
               });
               router.replace("/dang-nhap");
             }}
-            className="flex min-h-10 items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/70 transition hover:bg-white/[.08] hover:text-white"
+            className="flex min-h-10 items-center gap-2 rounded-2xl px-3 py-2 font-display text-xs font-extrabold text-white/80 transition hover:bg-white/15 hover:text-white"
           >
             <LogOut size={16} />
             <span>Đăng xuất</span>
@@ -1260,11 +1354,11 @@ export function ContentDashboard({ role }: { role: Role }) {
                   </h2>
                   <a
                     href={`${api}/staff/content/exam-template`}
-                    download="mau-nhap-de-thi.xlsx"
+                    download="hannah-tool-exam-template.xlsx"
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-[#123d68] hover:underline"
                   >
                     <Download className="size-3.5" />
-                    Tải file mẫu Excel (.xlsx)
+                    Tải file mẫu Excel chuẩn (.xlsx)
                   </a>
                 </div>
                 {!exams.length && (
@@ -1421,6 +1515,13 @@ export function ContentDashboard({ role }: { role: Role }) {
                                   ? "Công bố đáp án"
                                   : "Ẩn đáp án"}
                               </button>
+                              <a
+                                href={`${api}/staff/content/exams/${exam.id}/export-excel`}
+                                className="btn-outline min-h-9 px-3"
+                                title="Xuất đề này ra file Excel chuẩn để chỉnh nhanh hoặc sao lưu"
+                              >
+                                Xuất Excel
+                              </a>
                               {exam.status !== "PUBLISHED" && (
                                 <button
                                   disabled={
@@ -1449,8 +1550,32 @@ export function ContentDashboard({ role }: { role: Role }) {
                                     disabled={
                                       busy || exam.extractionStatus !== "READY"
                                     }
-                                    onClick={() =>
-                                      patch(
+                                    onClick={() => {
+                                      const missingAns = exam.questions.filter(
+                                        (q) => q.kind !== "ESSAY" && !q.answer?.trim(),
+                                      ).length;
+                                      const brokenOpts = exam.questions.filter(
+                                        (q) =>
+                                          (q.kind === "SINGLE_CHOICE" ||
+                                            q.kind === "MULTIPLE_CHOICE") &&
+                                          (!Array.isArray(q.options) || q.options.length < 2),
+                                      ).length;
+                                      if (missingAns > 0 || brokenOpts > 0) {
+                                        const issues = [
+                                          missingAns > 0 ? `${missingAns} câu thiếu đáp án đúng` : "",
+                                          brokenOpts > 0 ? `${brokenOpts} câu trắc nghiệm thiếu lựa chọn A–D` : "",
+                                        ]
+                                          .filter(Boolean)
+                                          .join(" và ");
+                                        if (
+                                          !window.confirm(
+                                            `Cảnh báo chất lượng đề "${exam.title}": hiện còn ${issues}.\n\nNếu ${role === "ADMIN" ? "xuất bản" : "gửi duyệt"} ngay, học sinh nộp bài sẽ không được chấm tự động các câu thiếu đáp án. Bạn vẫn muốn tiếp tục?`,
+                                          )
+                                        ) {
+                                          return;
+                                        }
+                                      }
+                                      void patch(
                                         `/staff/content/exams/${exam.id}/status`,
                                         {
                                           status:
@@ -1461,8 +1586,8 @@ export function ContentDashboard({ role }: { role: Role }) {
                                         role === "ADMIN"
                                           ? "Đã xuất bản đề."
                                           : "Đã gửi đề chờ admin duyệt.",
-                                      )
-                                    }
+                                      );
+                                    }}
                                     className="btn-primary min-h-9 px-3"
                                   >
                                     {role === "ADMIN" ? "Xuất bản" : "Gửi duyệt"}
@@ -1692,6 +1817,7 @@ export function ContentDashboard({ role }: { role: Role }) {
                                   type="button"
                                   onClick={() => {
                                     setSelectedSourceId(source.id);
+                                    setCreateExamMode("SOURCE");
                                     setSourceModalOpen(false);
                                     setCreateExamModalOpen(true);
                                   }}
@@ -1760,15 +1886,26 @@ export function ContentDashboard({ role }: { role: Role }) {
                   </div>
                 </Modal>
 
-                {/* Modal 2: Tạo đề luyện tập mới (Từ tệp nguồn hoặc Dán nhanh 1 bước) */}
+                {/* Modal 2: Tạo đề luyện tập mới (1 bước trực tiếp / Kho tệp / Dán nhanh) */}
                 <Modal
                   open={createExamModalOpen}
                   size="lg"
-                  title="2. Chuyển tệp thành câu hỏi web"
-                  description="Tạo đề từ tệp nguồn đã tải (PDF, Word, Excel) hoặc Dán nhanh văn bản đề thi / bảng Excel trong 1 bước."
+                  title="Tạo đề luyện tập mới"
+                  description="Nhập trực tiếp 1 bước từ Excel / Word / PDF (khuyên dùng), lấy từ kho tệp đã tải hoặc dán văn bản đề thi."
                   onClose={() => setCreateExamModalOpen(false)}
                 >
-                  <div className="mb-4 flex flex-wrap gap-2 rounded-xl bg-slate-100 p-1.5">
+                  <div className="mb-4 flex flex-wrap gap-1.5 rounded-xl bg-slate-100 p-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCreateExamMode("DIRECT_FILE")}
+                      className={`flex-1 rounded-lg px-3 py-2 text-xs font-extrabold transition ${
+                        createExamMode === "DIRECT_FILE"
+                          ? "bg-white text-[#092b4c] shadow-sm"
+                          : "text-slate-600 hover:text-[#092b4c]"
+                      }`}
+                    >
+                      📄 Nhập file trực tiếp (1 bước)
+                    </button>
                     <button
                       type="button"
                       onClick={() => setCreateExamMode("SOURCE")}
@@ -1778,7 +1915,7 @@ export function ContentDashboard({ role }: { role: Role }) {
                           : "text-slate-600 hover:text-[#092b4c]"
                       }`}
                     >
-                      Từ tệp nguồn (PDF / Word / Excel)
+                      Từ kho tệp đã tải
                     </button>
                     <button
                       type="button"
@@ -1789,11 +1926,197 @@ export function ContentDashboard({ role }: { role: Role }) {
                           : "text-slate-600 hover:text-[#092b4c]"
                       }`}
                     >
-                      ⚡ Dán nhanh Đề thi / Bảng Excel (1 bước)
+                      ⚡ Dán nhanh văn bản
                     </button>
                   </div>
 
-                  {createExamMode === "SOURCE" ? (
+                  {createExamMode === "DIRECT_FILE" ? (
+                    <form
+                      onSubmit={importExamDirect}
+                      className="grid gap-4 md:grid-cols-2"
+                    >
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs leading-5 text-emerald-950 md:col-span-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-extrabold">
+                            3 cửa nhập chuẩn hóa (hỗ trợ đoạn văn điền từ Cloze, gạch chân & lời giải)
+                          </span>
+                          <a
+                            href={`${api}/staff/content/exam-template`}
+                            download="hannah-tool-exam-template.xlsx"
+                            className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#123d68] shadow-xs ring-1 ring-emerald-200 hover:bg-emerald-50"
+                          >
+                            <Download className="size-3.5" />
+                            Tải mẫu Excel chuẩn (.xlsx)
+                          </a>
+                        </div>
+                        <p className="mt-1.5 text-emerald-900/90">
+                          • <strong>Excel (.xlsx)</strong>: nhập tức thì 100% chuẩn cấu trúc, gộp đoạn văn chung bằng cột <code>Mã bài đọc</code> (P1, P2...).<br />
+                          • <strong>Word (.docx) & PDF</strong>: trích xuất 1 lượt duy nhất (≤12 trang/lượt, không lặp câu), tự giữ <code>(1) _____</code> cho bài điền từ đoạn văn và phần gạch chân.
+                        </p>
+                      </div>
+
+                      <div className="md:col-span-2">
+                        <label className="block text-sm font-semibold text-[#092b4c]">
+                          Chọn tệp đề thi (.xlsx, .docx hoặc .pdf)
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 px-4 py-4 transition hover:border-[#123d68]/60 hover:bg-slate-50">
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-bold text-[#092b4c]">
+                                {directFile
+                                  ? directFile.name
+                                  : "Nhấn để chọn file Excel (.xlsx), Word (.docx) hoặc PDF"}
+                              </p>
+                              <p className="mt-0.5 text-xs text-slate-500">
+                                {probingDirectFile
+                                  ? "Đang kiểm tra tệp và đếm số trang..."
+                                  : directProbe
+                                    ? directProbe.extension === "pdf"
+                                      ? `PDF hợp lệ · ${directProbe.pageCount} trang · ${(directFile ? (directFile.size / 1024 / 1024).toFixed(2) : "0")} MB`
+                                      : directProbe.extension === "xlsx"
+                                        ? "Bảng Excel chuẩn · Nhập câu hỏi tức thì (< 1 giây)"
+                                        : "Tệp Word (.docx) hợp lệ · Giữ định dạng gạch chân & đoạn văn Cloze"
+                                    : "Hỗ trợ tối đa 1 file mỗi lượt nhập trực tiếp."}
+                              </p>
+                            </div>
+                            <span className="btn-outline min-h-9 shrink-0 px-3.5 text-xs">
+                              {directFile ? "Đổi tệp" : "Chọn tệp"}
+                            </span>
+                            <input
+                              type="file"
+                              accept=".xlsx,.docx,.pdf"
+                              className="sr-only"
+                              onChange={(event) => {
+                                const picked = event.target.files?.[0] || null;
+                                void handleDirectFilePick(picked);
+                              }}
+                            />
+                          </div>
+                        </label>
+                      </div>
+
+                      {directProbe?.extension === "pdf" &&
+                      directProbe.pageCount > 1 ? (
+                        <>
+                          <Field
+                            name="startPage"
+                            label={`Từ trang (tổng ${directProbe.pageCount} trang)`}
+                            type="number"
+                            min="1"
+                            max={String(directProbe.pageCount)}
+                            defaultValue="1"
+                            required
+                          />
+                          <Field
+                            name="endPage"
+                            label="Đến trang (khuyên ≤ 12 trang/đề để trích 1 lượt)"
+                            type="number"
+                            min="1"
+                            max={String(directProbe.pageCount)}
+                            defaultValue={String(
+                              Math.min(directProbe.pageCount, 12),
+                            )}
+                            required
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <input type="hidden" name="startPage" value="1" />
+                          <input
+                            type="hidden"
+                            name="endPage"
+                            value={String(directProbe?.pageCount || 1)}
+                          />
+                        </>
+                      )}
+
+                      <label className="text-sm font-semibold">
+                        Tên đề
+                        <input
+                          name="title"
+                          required
+                          value={directTitle}
+                          onChange={(event) => setDirectTitle(event.target.value)}
+                          placeholder="Ví dụ: Đề thi thử vào Lớp 10 THPT 2026 - Mã 924"
+                          className="field-control mt-2 p-3"
+                        />
+                      </label>
+                      <Field
+                        name="summary"
+                        label="Mô tả ngắn"
+                        placeholder="Ví dụ: 40 câu trắc nghiệm · Có đoạn văn Cloze & Đọc hiểu"
+                      />
+                      <LevelFields />
+                      <label className="text-sm font-semibold">
+                        Thời gian làm bài
+                        <select
+                          name="durationMinutes"
+                          defaultValue="60"
+                          className="field-control mt-2 p-3"
+                        >
+                          {[15, 30, 45, 60, 90, 120].map((minutes) => (
+                            <option key={minutes} value={minutes}>
+                              {minutes} phút
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <Field
+                        name="audioUrl"
+                        label="Link Audio bài nghe (không bắt buộc)"
+                        placeholder="https://... hoặc /api/public-content/question-media/..."
+                      />
+                      <label className="text-sm font-semibold md:col-span-2">
+                        Transcript / Lời thoại bài nghe (không bắt buộc — chỉ hiện sau khi nộp bài)
+                        <textarea
+                          name="transcript"
+                          className="field-control mt-2 min-h-16 p-3"
+                          placeholder="Nhập lời thoại bài nghe (Transcript) nếu là đề nghe..."
+                        />
+                      </label>
+                      <label className="text-sm font-semibold md:col-span-2">
+                        Đáp án hàng loạt bổ sung (không bắt buộc — bỏ trống nếu file đã có đáp án)
+                        <input
+                          name="answerText"
+                          className="field-control mt-2 p-3 text-sm"
+                          placeholder="Ví dụ: 1:D, 2:A, 3:C"
+                        />
+                      </label>
+                      <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm md:col-span-2">
+                        <input
+                          type="checkbox"
+                          name="showAnswers"
+                          defaultChecked
+                          className="mt-1 size-4 accent-[#0b3157]"
+                        />
+                        <span>
+                          <strong className="block text-[#092b4c]">
+                            Công bố đáp án chi tiết ngay sau khi học viên nộp bài
+                          </strong>
+                          <span className="mt-0.5 block text-xs leading-5 text-slate-600">
+                            Đề sau khi nhập sẽ ở trạng thái Bản nháp để bạn rà soát nhanh trước khi xuất bản cho học sinh.
+                          </span>
+                        </span>
+                      </label>
+                      <div className="flex items-center justify-end gap-3 md:col-span-2">
+                        <button
+                          type="button"
+                          onClick={() => setCreateExamModalOpen(false)}
+                          className="btn-outline min-h-10 px-4 text-xs"
+                        >
+                          Đóng
+                        </button>
+                        <button
+                          disabled={busy || probingDirectFile || !directFile}
+                          className="btn-primary min-h-10 px-5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {busy
+                            ? "Đang nhập đề..."
+                            : directProbe?.extension === "xlsx"
+                              ? "Nhập đề Excel ngay"
+                              : "Nhập đề & Chuẩn hóa AI"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : createExamMode === "SOURCE" ? (
                     <>
                       <div className="mb-4 flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
                         <span>

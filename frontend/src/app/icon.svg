@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#d91f2a"/><text x="32" y="42" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="900" font-style="italic" fill="#ffffff" text-anchor="middle">BP</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="16" fill="#FF4B5C"/>
+  <path d="M16 28 L12 12 L26 20 Z" fill="#FF8C3B" stroke="#2D223C" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M48 28 L52 12 L38 20 Z" fill="#FF8C3B" stroke="#2D223C" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M32 18 C45 18 52 27 52 38 C52 48 43 54 32 54 C21 54 12 48 12 38 C12 27 19 18 32 18 Z" fill="#FF823A" stroke="#2D223C" stroke-width="2.4"/>
+  <path d="M14 40 C17 34 25 34 32 39 C39 34 47 34 50 40 C48 49 41 53 32 53 C23 53 16 49 14 40 Z" fill="#FFF8EB"/>
+  <circle cx="24" cy="34" r="3.4" fill="#2D223C"/>
+  <circle cx="40" cy="34" r="3.4" fill="#2D223C"/>
+  <circle cx="23" cy="33" r="1.2" fill="#FFFFFF"/>
+  <circle cx="39" cy="33" r="1.2" fill="#FFFFFF"/>
+  <ellipse cx="32" cy="40.5" rx="3.2" ry="2.2" fill="#2D223C"/>
+  <path d="M27.5 45 Q32 49 36.5 45" fill="none" stroke="#2D223C" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

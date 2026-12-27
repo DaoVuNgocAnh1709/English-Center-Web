@@ -9,8 +9,11 @@ export function SiteFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isStaff =
     pathname === "/admin" || pathname.startsWith("/giao-vien/dashboard");
+  const isExamRoom =
+    pathname.startsWith("/luyen-de/") && pathname !== "/luyen-de";
   const hideSiteChrome =
     isStaff ||
+    isExamRoom ||
     pathname === "/dang-nhap" ||
     pathname === "/dang-ky" ||
     pathname === "/quen-mat-khau";

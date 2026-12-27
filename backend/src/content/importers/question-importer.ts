@@ -21,6 +21,7 @@ import {
   formatArrangementLines,
   parseQuestionTextLayout,
 } from "./pdf-question-parser";
+import { normalizeAndValidateQuestions } from "./exam-normalizer";
 
 export type ImportedQuestion = ExtractedQuestion & {
   answer?: string | null;
@@ -80,7 +81,7 @@ async function inspectArchive(buffer: Buffer) {
   });
 }
 
-const clean = (value: string) => value.replace(/_{4,}/g, " ").replace(/\s+/g, " ").trim();
+const clean = (value: string) => value.replace(/_{4,}/g, "_____").replace(/\s+/g, " ").trim();
 
 export function parseQuestionText(text: string, sourcePage = 1): ImportedQuestion[] {
   return parseQuestionTextLayout(text, sourcePage).questions;
@@ -572,14 +573,17 @@ async function parseWorkbook(buffer: Buffer) {
   const optionLetters = ["a", "b", "c", "d", "e", "f", "g", "h"];
   const columns = {
     position: find("câu", "cau", "stt", "số thứ tự", "so thu tu", "question", "no", "no.", "#"),
-    kind: find("loại", "loai", "loại câu", "loai cau", "dạng", "dang", "type", "question type"),
+    kind: find("loại", "loai", "loại câu", "loai cau", "type", "question type"),
+    taskType: find("dạng bài", "dang bai", "dạng", "dang", "kỹ năng", "ky nang", "task", "task type"),
     content: find(...contentAliases),
     image: find("hình ảnh", "hinh anh", "ảnh", "anh", "link ảnh", "url ảnh", "image", "image url"),
     audio: find("audio", "file nghe", "link nghe", "âm thanh", "am thanh", "audio url", "mp3"),
     answer: find("đáp án", "dap an", "đáp án đúng", "dap an dung", "answer", "correct answer", "key"),
     explanation: find("giải thích", "giai thich", "lời giải", "loi giai", "explanation", "ghi chú", "ghi chu"),
     points: find("điểm", "diem", "điểm số", "diem so", "points", "score", "mark"),
-    section: find("phần", "phan", "chuyên đề", "chuyen de", "chủ đề", "chu de", "kỹ năng", "ky nang", "section", "part", "topic"),
+    section: find("phần / yêu cầu", "phan / yeu cau", "phần", "phan", "chuyên đề", "chuyen de", "chủ đề", "chu de", "section", "part", "topic"),
+    passageGroup: find("mã bài đọc", "ma bai doc", "mã đoạn văn", "ma doan van", "mã đoạn", "ma doan", "nhóm bài đọc", "nhom bai doc", "passage id", "passage group", "group"),
+    passageText: find("đoạn văn dùng chung", "doan van dung chung", "đoạn văn", "doan van", "bài đọc", "bai doc", "passage", "reading passage", "context"),
     options: optionLetters.map((letter) =>
       headers.get(letter) ||
       headers.get(`đáp án ${letter}`) ||
@@ -593,6 +597,8 @@ async function parseWorkbook(buffer: Buffer) {
   };
   if (!columns.content) throw new BadRequestException("Excel cần cột ‘Nội dung’.");
   const questions: ImportedQuestion[] = [];
+  const passageByGroup = new Map<string, string>();
+  let lastPassage = "";
   const sortedRowNumbers = [...selectedSheet.rows.keys()]
     .filter((r) => r > headerRowNumber)
     .sort((a, b) => a - b);
@@ -602,16 +608,21 @@ async function parseWorkbook(buffer: Buffer) {
     if (!rowCells) continue;
     const get = (col?: number) => (col ? cleanExcelCell(rowCells.get(col) || "") : "");
     const rawContent = formatArrangementLines(get(columns.content));
-    if (!rawContent) continue;
-    const imageUrl = get(columns.image);
-    const audioUrl = get(columns.audio);
-    let content =
-      imageUrl && /^(?:https?:\/\/|\/)/i.test(imageUrl) && !rawContent.includes(imageUrl)
-        ? `${rawContent}\n\n![Hình minh họa](${imageUrl})`
-        : rawContent;
-    if (audioUrl && /^(?:https?:\/\/|\/)/i.test(audioUrl) && !content.includes(audioUrl)) {
-      content = `${content}\n\n![Audio](${audioUrl})`;
+    const rawPassageText = get(columns.passageText);
+    const rawPassageGroup = get(columns.passageGroup).toUpperCase();
+
+    // Register shared passage by group key (e.g., "P1", "D1") so teachers only type the passage ONCE
+    let resolvedPassage = "";
+    if (rawPassageText && !/^(?:=?\s*như trên|\^\^|same|nhu tren)$/i.test(rawPassageText)) {
+      resolvedPassage = rawPassageText;
+      lastPassage = rawPassageText;
+      if (rawPassageGroup) passageByGroup.set(rawPassageGroup, rawPassageText);
+    } else if (rawPassageGroup && passageByGroup.has(rawPassageGroup)) {
+      resolvedPassage = passageByGroup.get(rawPassageGroup) || "";
+    } else if (/^(?:=?\s*như trên|\^\^|same|nhu tren)$/i.test(rawPassageText) && lastPassage) {
+      resolvedPassage = lastPassage;
     }
+
     const options = columns.options
       .map((col, index) => {
         const value = get(col);
@@ -621,6 +632,19 @@ async function parseWorkbook(buffer: Buffer) {
         return `${prefix}. ${stripped || value}`;
       })
       .filter(Boolean);
+
+    // Allow cloze rows where content is blank/minimal as long as options or passage exist
+    if (!rawContent && options.length < 2) continue;
+
+    const imageUrl = get(columns.image);
+    const audioUrl = get(columns.audio);
+    let content =
+      imageUrl && /^(?:https?:\/\/|\/)/i.test(imageUrl) && !rawContent.includes(imageUrl)
+        ? `${rawContent}\n\n![Hình minh họa](${imageUrl})`
+        : rawContent;
+    if (audioUrl && /^(?:https?:\/\/|\/)/i.test(audioUrl) && !content.includes(audioUrl)) {
+      content = `${content}\n\n![Audio](${audioUrl})`;
+    }
     const rawKind = get(columns.kind).toLocaleLowerCase("vi");
     const kind =
       /đúng\s*\/?\s*sai|true\s*\/?\s*false/.test(rawKind)
@@ -632,8 +656,20 @@ async function parseWorkbook(buffer: Buffer) {
             : /tự luận|essay/.test(rawKind)
               ? QuestionKind.ESSAY
               : QuestionKind.SHORT_TEXT;
-    const sectionVal = get(columns.section) || null;
-    const taskType = inferExcelTaskType(sectionVal || "", rawKind, rawContent, kind);
+
+    const rawSectionHeading = get(columns.section);
+    const sectionVal =
+      resolvedPassage && rawSectionHeading && !resolvedPassage.includes(rawSectionHeading)
+        ? `${rawSectionHeading}\n${resolvedPassage}`
+        : resolvedPassage || rawSectionHeading || null;
+
+    const rawTaskHint = get(columns.taskType);
+    const taskType = inferExcelTaskType(
+      `${sectionVal || ""} ${rawTaskHint}`,
+      `${rawKind} ${rawTaskHint}`,
+      rawContent,
+      kind,
+    );
     const rawAnswer = get(columns.answer);
     const normalizedAnswer =
       kind === QuestionKind.SINGLE_CHOICE && rawAnswer
@@ -647,7 +683,7 @@ async function parseWorkbook(buffer: Buffer) {
       content: content.slice(0, 4000),
       options:
         kind === QuestionKind.TRUE_FALSE && options.length < 2
-          ? ["True", "False"]
+          ? ["A. True", "B. False"]
           : options.slice(0, 8),
       kind,
       taskType,
@@ -663,7 +699,7 @@ async function parseWorkbook(buffer: Buffer) {
           : 1,
     });
   }
-  return questions.slice(0, 500);
+  return normalizeAndValidateQuestions(questions, { deduplicate: false }).questions;
 }
 
 function decodeHtmlEntities(value: string) {
@@ -686,7 +722,9 @@ export async function extractDocxFormattedText(buffer: Buffer): Promise<{
   if (htmlResult?.value?.trim()) {
     const converted = decodeHtmlEntities(
       htmlResult.value
-        .replace(/<u>\s*([^<]+?)\s*<\/u>/gi, "__$1__")
+        .replace(/<u>(\s*)([^<]+?)(\s*)<\/u>/gi, (_, pre, inner, post) =>
+          inner.trim() ? `${pre}__${inner.trim()}__${post}` : `${pre}${inner}${post}`,
+        )
         .replace(/<\/(?:td|th)>\s*<(?:td|th)[^>]*>/gi, " <COL> ")
         .replace(/<(?:br|\/p|\/div|\/tr|\/li|\/h[1-6])\b[^>]*>/gi, "\n")
         .replace(/<[^>]+>/g, ""),
@@ -811,60 +849,337 @@ export async function extractPdfWithOcr(
   };
 }
 
+const EXCEL_KIND_LIST = '"Trắc nghiệm,Nhiều lựa chọn,Đúng/Sai,Trả lời ngắn,Tự luận"';
+const EXCEL_TASK_LIST =
+  '"Phát âm,Trọng âm,Từ vựng,Ngữ pháp,Đục lỗ (Cloze),Đọc hiểu,Sắp xếp câu,Viết lại câu,Tìm lỗi sai,Đồng nghĩa,Trái nghĩa,Tổng hợp"';
+
+const KIND_TO_EXCEL_VI: Record<QuestionKind, string> = {
+  [QuestionKind.SINGLE_CHOICE]: "Trắc nghiệm",
+  [QuestionKind.MULTIPLE_CHOICE]: "Nhiều lựa chọn",
+  [QuestionKind.TRUE_FALSE]: "Đúng/Sai",
+  [QuestionKind.SHORT_TEXT]: "Trả lời ngắn",
+  [QuestionKind.ESSAY]: "Tự luận",
+};
+
+const TASK_TO_EXCEL_VI: Partial<Record<QuestionTaskType, string>> = {
+  [QuestionTaskType.PRONUNCIATION]: "Phát âm",
+  [QuestionTaskType.STRESS]: "Trọng âm",
+  [QuestionTaskType.VOCABULARY]: "Từ vựng",
+  [QuestionTaskType.GRAMMAR]: "Ngữ pháp",
+  [QuestionTaskType.CLOZE]: "Đục lỗ (Cloze)",
+  [QuestionTaskType.READING_COMPREHENSION]: "Đọc hiểu",
+  [QuestionTaskType.ORDERING]: "Sắp xếp câu",
+  [QuestionTaskType.SENTENCE_REWRITE]: "Viết lại câu",
+  [QuestionTaskType.ERROR_CORRECTION]: "Tìm lỗi sai",
+  [QuestionTaskType.SYNONYM]: "Đồng nghĩa",
+  [QuestionTaskType.ANTONYM]: "Trái nghĩa",
+};
+
+function configureExamWorksheet(sheet: ExcelJS.Worksheet) {
+  sheet.columns = [
+    { header: "Câu", key: "position", width: 8 },
+    { header: "Loại", key: "kind", width: 16 },
+    { header: "Dạng bài", key: "taskType", width: 17 },
+    { header: "Phần / Yêu cầu", key: "section", width: 28 },
+    { header: "Mã bài đọc", key: "passageGroup", width: 12 },
+    { header: "Đoạn văn dùng chung", key: "passageText", width: 46 },
+    { header: "Nội dung", key: "content", width: 46 },
+    { header: "Hình ảnh", key: "image", width: 22 },
+    { header: "A", key: "a", width: 20 },
+    { header: "B", key: "b", width: 20 },
+    { header: "C", key: "c", width: 20 },
+    { header: "D", key: "d", width: 20 },
+    { header: "Đáp án", key: "answer", width: 14 },
+    { header: "Giải thích", key: "explanation", width: 38 },
+    { header: "Điểm", key: "points", width: 9 },
+  ];
+
+  const headerRow = sheet.getRow(1);
+  headerRow.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
+  headerRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2D223C" } };
+  headerRow.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+  headerRow.height = 28;
+
+  // Apply Excel Dropdown validations for rows 2..250 so teachers never mistype Kind or TaskType
+  for (let r = 2; r <= 250; r++) {
+    sheet.getCell(`B${r}`).dataValidation = {
+      type: "list",
+      allowBlank: true,
+      formulae: [EXCEL_KIND_LIST],
+    };
+    sheet.getCell(`C${r}`).dataValidation = {
+      type: "list",
+      allowBlank: true,
+      formulae: [EXCEL_TASK_LIST],
+    };
+  }
+}
+
 export async function createExamTemplate() {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Bright Path English Center";
+  workbook.creator = "HannahCenter · Hannah Tool";
   workbook.created = new Date();
 
-  // Sheet 1: Hướng Dẫn
+  // Sheet 1: Hướng dẫn sử dụng
   const guideSheet = workbook.addWorksheet("Hướng dẫn sử dụng", {
     views: [{ showGridLines: true }],
   });
   guideSheet.columns = [
-    { header: "Cột", key: "col", width: 16 },
-    { header: "Quy định", key: "rule", width: 30 },
-    { header: "Mô tả chi tiết & Ví dụ", key: "desc", width: 60 },
+    { header: "Cột", key: "col", width: 22 },
+    { header: "Quy định", key: "rule", width: 26 },
+    { header: "Mô tả chi tiết & Mẹo nhập nhanh không lỗi", key: "desc", width: 68 },
   ];
-  guideSheet.addRow({ col: "Câu", rule: "Số thứ tự hoặc nhãn", desc: "Ví dụ: 1, 2, 3 hoặc Câu 1, Question 1" });
-  guideSheet.addRow({ col: "Loại", rule: "Trắc nghiệm / Tự luận / Điền từ", desc: "Trắc nghiệm, Đúng/Sai, Trả lời ngắn, Tự luận" });
-  guideSheet.addRow({ col: "Phần", rule: "Tùy chọn (Chủ đề / Kỹ năng)", desc: "Ví dụ: Phonetics, Vocabulary, Reading, Writing" });
-  guideSheet.addRow({ col: "Nội dung", rule: "BẮT BUỘC", desc: "Nội dung câu hỏi. Hỗ trợ gạch chân __từ cần gạch__" });
-  guideSheet.addRow({ col: "Hình ảnh", rule: "Tùy chọn (Link ảnh)", desc: "Dán link ảnh (https://...) nếu câu hỏi có hình minh họa" });
-  guideSheet.addRow({ col: "A, B, C, D", rule: "Phương án trắc nghiệm", desc: "Nội dung phương án (không cần gõ lại tiền tố A., B.)" });
-  guideSheet.addRow({ col: "Đáp án", rule: "Đáp án đúng", desc: "Ví dụ: A (với trắc nghiệm) hoặc từ/cụm từ (với điền từ)" });
-  guideSheet.addRow({ col: "Điểm", rule: "Số điểm (Mặc định 1)", desc: "Số điểm cho câu hỏi, ví dụ: 1, 0.5, 2" });
+  guideSheet.addRow({
+    col: "Câu",
+    rule: "Số thứ tự hoặc nhãn",
+    desc: "Ví dụ: 1, 2, 3 hoặc 28, 29, 30 (khớp với số trong chỗ trống đoạn văn đục lỗ).",
+  });
+  guideSheet.addRow({
+    col: "Loại",
+    rule: "Chọn từ Dropdown",
+    desc: "Trắc nghiệm, Nhiều lựa chọn, Đúng/Sai, Trả lời ngắn, Tự luận.",
+  });
+  guideSheet.addRow({
+    col: "Dạng bài",
+    rule: "Chọn từ Dropdown",
+    desc: "Phát âm, Trọng âm, Từ vựng, Ngữ pháp, Đục lỗ (Cloze), Đọc hiểu, Viết lại câu...",
+  });
+  guideSheet.addRow({
+    col: "Phần / Yêu cầu",
+    rule: "Tùy chọn",
+    desc: "Tiêu đề hướng dẫn của phần, ví dụ: I. Choose the word whose underlined part...",
+  });
+  guideSheet.addRow({
+    col: "Mã bài đọc",
+    rule: "Rất tiện cho bài Cloze/Reading",
+    desc: "Đặt cùng 1 mã (ví dụ: P1) cho cả chùm câu dùng chung 1 đoạn văn. CHỈ CẦN dán đoạn văn ở câu đầu tiên của nhóm P1, các câu sau cùng mã P1 sẽ TỰ ĐỘNG thừa hưởng đoạn văn đó!",
+  });
+  guideSheet.addRow({
+    col: "Đoạn văn dùng chung",
+    rule: "Bài đục lỗ / Bài đọc hiểu",
+    desc: "Đánh số chỗ trống theo dạng (4) _____, (5) _____, (6) _____ để khi lên web học sinh thấy đoạn văn song song và đáp án chọn tự điền vào đúng chỗ trống!",
+  });
+  guideSheet.addRow({
+    col: "Nội dung",
+    rule: "BẮT BUỘC",
+    desc: "Đề câu hỏi. Chỗ trống dùng _____. Chữ gạch chân bọc __chữ__ hoặc bôi đen bấm Ctrl+U ngay trong Excel!",
+  });
+  guideSheet.addRow({
+    col: "A, B, C, D",
+    rule: "Phương án trắc nghiệm",
+    desc: "Nhập nội dung lựa chọn (không cần gõ sẵn A., B.). Hỗ trợ gạch chân __chữ__ hoặc Ctrl+U.",
+  });
+  guideSheet.addRow({
+    col: "Đáp án",
+    rule: "Rất khuyến nghị điền đủ",
+    desc: "Trắc nghiệm ghi 1 chữ cái (A/B/C/D). Điền từ ghi đáp án chuẩn (có thể phân cách nhiều đáp án bằng |).",
+  });
+  guideSheet.addRow({
+    col: "Giải thích",
+    rule: "Tùy chọn (Hiện sau nộp bài)",
+    desc: "Lời giải chi tiết giúp học sinh tự học & ôn thẻ Flashcard 3D hiệu quả.",
+  });
 
   guideSheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
-  guideSheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF092B4C" } };
-  guideSheet.getRow(1).height = 24;
+  guideSheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF4B5C" } };
+  guideSheet.getRow(1).height = 26;
 
   // Sheet 2: Câu hỏi (Dữ liệu nhập)
   const sheet = workbook.addWorksheet("Cau hoi", {
     views: [{ state: "frozen", ySplit: 1, showGridLines: true }],
   });
-  sheet.columns = [
-    { header: "Câu", key: "position", width: 8 },
-    { header: "Loại", key: "kind", width: 16 },
-    { header: "Phần", key: "section", width: 20 },
-    { header: "Nội dung", key: "content", width: 50 },
-    { header: "Hình ảnh", key: "image", width: 25 },
-    { header: "A", key: "a", width: 22 },
-    { header: "B", key: "b", width: 22 },
-    { header: "C", key: "c", width: 22 },
-    { header: "D", key: "d", width: 22 },
-    { header: "Đáp án", key: "answer", width: 12 },
-    { header: "Điểm", key: "points", width: 10 },
-  ];
+  configureExamWorksheet(sheet);
 
-  sheet.addRow({ position: 1, kind: "Trắc nghiệm", section: "Phonetics", content: "Choose the word whose underlined part is pronounced differently.", image: "", a: "m__a__p", b: "f__a__ther", c: "c__a__t", d: "h__a__t", answer: "B", points: 1 });
-  sheet.addRow({ position: 2, kind: "Trắc nghiệm", section: "Vocabulary", content: "She is very interested _____ learning foreign languages.", image: "", a: "in", b: "at", c: "on", d: "for", answer: "A", points: 1 });
-  sheet.addRow({ position: 3, kind: "Trắc nghiệm", section: "Grammar", content: "If it rains tomorrow, we _____ the picnic.", image: "", a: "cancel", b: "will cancel", c: "cancelled", d: "would cancel", answer: "B", points: 1 });
-  sheet.addRow({ position: 4, kind: "Trả lời ngắn", section: "Sentence rewrite", content: "Rewrite the sentence: 'He started learning English 5 years ago.' -> He has ____________________", image: "", a: "", b: "", c: "", d: "", answer: "been learning English for 5 years", points: 2 });
-  sheet.addRow({ position: 5, kind: "Trắc nghiệm", section: "Signs & Notices", content: "What does this traffic sign mean?", image: "https://images.unsplash.com/photo-1572953109213-3be62398eb95?w=500", a: "No parking", b: "No entry", c: "Speed limit 50", d: "Pedestrian crossing", answer: "B", points: 1 });
+  const sampleClozePassage =
+    "As the school year comes to an end, students are busy preparing for their final exams. They often spend (4) _____ time in the library to review lessons. Teachers also share (5) _____ tips to help learners remember vocabulary. Maintaining a positive attitude brings a great sense of (6) _____ after every test.";
 
-  sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
-  sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF123D68" } };
-  sheet.getRow(1).height = 26;
+  sheet.addRow({
+    position: 1,
+    kind: "Trắc nghiệm",
+    taskType: "Phát âm",
+    section: "I. Choose the word whose underlined part is pronounced differently.",
+    passageGroup: "",
+    passageText: "",
+    content: "Chọn từ có phần gạch chân phát âm khác các từ còn lại.",
+    image: "",
+    a: "m__a__p",
+    b: "f__a__ther",
+    c: "c__a__t",
+    d: "h__a__t",
+    answer: "B",
+    explanation: "Chữ 'a' trong 'father' đọc là /ɑː/, các từ còn lại đọc là /æ/.",
+    points: 1,
+  });
+  sheet.addRow({
+    position: 2,
+    kind: "Trắc nghiệm",
+    taskType: "Từ vựng",
+    section: "II. Choose the best answer A, B, C or D.",
+    passageGroup: "",
+    passageText: "",
+    content: "She is very interested _____ learning English every day.",
+    image: "",
+    a: "in",
+    b: "at",
+    c: "on",
+    d: "for",
+    answer: "A",
+    explanation: "Cấu trúc cố định: be interested in + V-ing/Noun (hứng thú với).",
+    points: 1,
+  });
+  sheet.addRow({
+    position: 3,
+    kind: "Trả lời ngắn",
+    taskType: "Viết lại câu",
+    section: "III. Rewrite the sentence without changing its meaning.",
+    passageGroup: "",
+    passageText: "",
+    content: "He started learning English 5 years ago. -> He has _____",
+    image: "",
+    a: "",
+    b: "",
+    c: "",
+    d: "",
+    answer: "been learning English for 5 years",
+    explanation: "Chuyển từ quá khứ đơn (started ... ago) sang hiện tại hoàn thành tiếp diễn.",
+    points: 2,
+  });
+  // Cloze Passage Example (3 questions sharing 1 passage via Mã bài đọc = P1!)
+  sheet.addRow({
+    position: 4,
+    kind: "Trắc nghiệm",
+    taskType: "Đục lỗ (Cloze)",
+    section: "IV. Read the passage and choose the best option for each numbered blank.",
+    passageGroup: "P1",
+    passageText: sampleClozePassage,
+    content: "Chọn phương án thích hợp cho chỗ trống (4).",
+    image: "",
+    a: "many",
+    b: "few",
+    c: "much",
+    d: "several",
+    answer: "C",
+    explanation: "'time' là danh từ không đếm được nên đi với 'much'.",
+    points: 1,
+  });
+  sheet.addRow({
+    position: 5,
+    kind: "Trắc nghiệm",
+    taskType: "Đục lỗ (Cloze)",
+    section: "IV. Read the passage and choose the best option for each numbered blank.",
+    passageGroup: "P1",
+    passageText: "",
+    content: "Chọn phương án thích hợp cho chỗ trống (5).",
+    image: "",
+    a: "useful",
+    b: "usefully",
+    c: "use",
+    d: "uselessly",
+    answer: "A",
+    explanation: "Trước danh từ 'tips' cần một tính từ -> 'useful'.",
+    points: 1,
+  });
+  sheet.addRow({
+    position: 6,
+    kind: "Trắc nghiệm",
+    taskType: "Đục lỗ (Cloze)",
+    section: "IV. Read the passage and choose the best option for each numbered blank.",
+    passageGroup: "P1",
+    passageText: "",
+    content: "Chọn phương án thích hợp cho chỗ trống (6).",
+    image: "",
+    a: "achieve",
+    b: "achievement",
+    c: "achieving",
+    d: "achieved",
+    answer: "B",
+    explanation: "Sau giới từ 'of' cần danh từ -> 'achievement' (thành tựu).",
+    points: 1,
+  });
+
+  for (let r = 2; r <= 7; r++) {
+    sheet.getRow(r).alignment = { vertical: "top", wrapText: true };
+  }
+
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
+export async function exportExamToExcel(exam: {
+  title: string;
+  questions: Array<{
+    position: number;
+    sourceLabel: string | null;
+    kind: QuestionKind;
+    taskType: QuestionTaskType;
+    section: string | null;
+    content: string | null;
+    options: unknown;
+    answer: string | null;
+    explanation: string | null;
+    points: number;
+  }>;
+}) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "HannahCenter · Hannah Tool";
+  workbook.created = new Date();
+
+  const sheet = workbook.addWorksheet("Cau hoi", {
+    views: [{ state: "frozen", ySplit: 1, showGridLines: true }],
+  });
+  configureExamWorksheet(sheet);
+
+  const passageCodeMap = new Map<string, string>();
+  const emittedPassageCodes = new Set<string>();
+  let nextPassageIndex = 1;
+
+  for (const q of exam.questions) {
+    const opts = Array.isArray(q.options)
+      ? q.options.map((o) => String(o).replace(/^[A-H]\s*[.):\-]\s*/i, "").trim())
+      : [];
+    const rawSection = (q.section || "").trim();
+    const isLongPassage = rawSection.length > 160 || rawSection.includes("\n");
+    let sectionHeading = "";
+    let passageGroup = "";
+    let passageText = "";
+
+    if (isLongPassage) {
+      const nl = rawSection.indexOf("\n");
+      const firstLine = nl > 0 && nl <= 220 ? rawSection.slice(0, nl).trim() : "";
+      const body = firstLine ? rawSection.slice(nl + 1).trim() : rawSection;
+      sectionHeading = firstLine;
+      let code = passageCodeMap.get(body);
+      if (!code) {
+        code = `P${nextPassageIndex++}`;
+        passageCodeMap.set(body, code);
+      }
+      passageGroup = code;
+      if (!emittedPassageCodes.has(code)) {
+        passageText = body;
+        emittedPassageCodes.add(code);
+      }
+    } else {
+      sectionHeading = rawSection;
+    }
+
+    const row = sheet.addRow({
+      position: q.sourceLabel || q.position,
+      kind: KIND_TO_EXCEL_VI[q.kind] || "Trắc nghiệm",
+      taskType: TASK_TO_EXCEL_VI[q.taskType] || "Tổng hợp",
+      section: sectionHeading,
+      passageGroup,
+      passageText,
+      content: q.content || "",
+      image: "",
+      a: opts[0] || "",
+      b: opts[1] || "",
+      c: opts[2] || "",
+      d: opts[3] || "",
+      answer: q.answer || "",
+      explanation: q.explanation || "",
+      points: q.points || 1,
+    });
+    row.alignment = { vertical: "top", wrapText: true };
+  }
 
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }

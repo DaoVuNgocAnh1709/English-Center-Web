@@ -182,11 +182,11 @@ export function NotificationBell({
         }}
         aria-label="Mở thông báo"
         aria-expanded={open}
-        className="relative grid h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-[#092b4c] shadow-sm transition hover:border-[#123d68]/40 hover:bg-slate-50"
+        className="relative grid h-11 w-11 place-items-center rounded-full border-2 border-[var(--line)] bg-[var(--surface-card)] text-[var(--brand-blue-dark)] shadow-[0_3px_0_var(--line)] transition-all hover:border-[var(--brand-red)] hover:text-[var(--brand-red)] active:translate-y-0.5"
       >
         <Bell size={18} />
         {unreadCount > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#d91f2a] px-1 text-[10px] font-extrabold text-white shadow">
+          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-[var(--brand-red)] px-1 font-display text-[10px] font-extrabold text-white shadow">
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
@@ -196,13 +196,15 @@ export function NotificationBell({
         <div
           role="dialog"
           aria-label="Hộp thông báo"
-          className="absolute right-0 top-[calc(100%+12px)] z-50 w-[340px] max-w-[92vw] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_20px_55px_rgba(9,43,76,.18)] sm:w-[370px]"
+          className="absolute right-0 top-[calc(100%+12px)] z-50 w-[340px] max-w-[92vw] overflow-hidden rounded-[24px] border-2 border-[var(--line)] bg-[var(--surface-card)] shadow-[var(--shadow-float)] sm:w-[370px]"
         >
-          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+          <div className="flex items-center justify-between border-b-2 border-[var(--line)] bg-[var(--surface)]/70 px-4 py-3">
             <div className="flex items-center gap-2">
-              <strong className="text-sm font-extrabold text-[#092b4c]">Thông báo</strong>
+              <strong className="font-display text-sm font-extrabold text-[var(--brand-blue-dark)]">
+                Thông báo
+              </strong>
               {unreadCount > 0 && (
-                <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-bold text-[#d91f2a]">
+                <span className="rounded-full bg-[var(--brand-red-soft)] px-2.5 py-0.5 font-display text-[11px] font-extrabold text-[var(--brand-red-dark)]">
                   {unreadCount} mới
                 </span>
               )}
@@ -211,28 +213,28 @@ export function NotificationBell({
               <button
                 type="button"
                 onClick={() => void handleMarkAllRead()}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#123d68] hover:underline"
+                className="inline-flex items-center gap-1 font-display text-xs font-extrabold text-[var(--brand-sky-dark)] hover:underline"
               >
                 <CheckCheck size={14} /> Đọc tất cả
               </button>
             )}
           </div>
 
-          <div className="max-h-[380px] divide-y divide-slate-100 overflow-y-auto">
+          <div className="max-h-[380px] divide-y-2 divide-[var(--line)]/60 overflow-y-auto">
             {items.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => void handleSelect(item)}
-                className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition hover:bg-slate-50 ${
-                  item.isRead ? "bg-white" : "bg-blue-50/45"
+                className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition hover:bg-[var(--surface)]/60 ${
+                  item.isRead ? "bg-[var(--surface-card)]" : "bg-[var(--brand-sky-soft)]/55"
                 }`}
               >
                 <span
                   className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl ${
                     item.type === "EXAM_GRADED"
-                      ? "bg-emerald-100 text-emerald-700"
-                      : "bg-blue-100 text-[#123d68]"
+                      ? "bg-[var(--brand-aqua-soft)] text-[var(--brand-aqua-dark)]"
+                      : "bg-[var(--brand-amber-soft)] text-[#b86e00]"
                   }`}
                 >
                   {item.type === "EXAM_GRADED" ? (
@@ -243,17 +245,17 @@ export function NotificationBell({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2">
-                    <strong className="truncate text-xs font-extrabold text-[#092b4c]">
+                    <strong className="truncate font-display text-xs font-extrabold text-[var(--brand-blue-dark)]">
                       {item.title}
                     </strong>
                     {!item.isRead && (
-                      <span className="h-2 w-2 shrink-0 rounded-full bg-[#d91f2a]" />
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--brand-red)]" />
                     )}
                   </span>
-                  <span className="mt-1 block line-clamp-2 text-xs leading-5 text-slate-600">
+                  <span className="mt-1 block line-clamp-2 text-xs font-semibold leading-5 text-[var(--muted)]">
                     {item.message}
                   </span>
-                  <span className="mt-1 block text-[11px] font-semibold text-slate-400">
+                  <span className="mt-1 block text-[11px] font-bold text-[var(--muted)]/80">
                     {formatRelativeTime(item.createdAt)}
                   </span>
                 </span>
@@ -262,8 +264,8 @@ export function NotificationBell({
 
             {!loading && items.length === 0 && (
               <div className="px-5 py-10 text-center">
-                <Bell size={24} className="mx-auto text-slate-300" />
-                <p className="mt-2 text-xs font-semibold text-slate-500">
+                <Bell size={24} className="mx-auto text-[var(--muted)]/50" />
+                <p className="mt-2 text-xs font-bold text-[var(--muted)]">
                   Chưa có thông báo mới nào.
                 </p>
               </div>

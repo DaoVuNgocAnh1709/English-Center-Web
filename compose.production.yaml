@@ -53,6 +53,8 @@ services:
       STUDENT_EMAIL: ${STUDENT_EMAIL:?Set STUDENT_EMAIL in .env}
       DEMO_PASSWORD: ${DEMO_PASSWORD:?Set DEMO_PASSWORD in .env}
       UPLOAD_DIR: /app/uploads
+      AI_IMPORT_PAGES_PER_REQUEST: "12"
+      AI_IMPORT_PAGE_OVERLAP: "0"
     volumes: !override
       - uploads_data:/app/uploads
     ports: !reset []

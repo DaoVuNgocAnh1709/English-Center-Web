@@ -1,25 +1,49 @@
-import type { Metadata } from "next";
-import { Be_Vietnam_Pro } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Baloo_2, Nunito } from "next/font/google";
 import "./globals.css";
 import { SiteFrame } from "@/components/layout/site-frame";
 
-const beVietnamPro = Be_Vietnam_Pro({
+const baloo2 = Baloo_2({
+  subsets: ["latin", "vietnamese"],
+  weight: ["600", "700", "800"],
+  display: "swap",
+  variable: "--font-display",
+});
+
+const nunito = Nunito({
   subsets: ["latin", "vietnamese"],
   weight: ["400", "500", "600", "700", "800"],
   display: "swap",
-  variable: "--font-be-vietnam-pro",
+  variable: "--font-sans",
 });
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://officestaging.id.vn";
 
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FFF9EC" },
+    { media: "(prefers-color-scheme: dark)", color: "#18162B" },
+  ],
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: { default: "HECFlash · Luyện đề & Học tiếng Anh", template: "%s | HECFlash" },
+  title: {
+    default: "Hannah Tool · HannahCenter — Học & Luyện đề Tiếng Anh vui nhộn",
+    template: "%s | HannahCenter",
+  },
   description:
-    "Nền tảng luyện đề, ôn tập câu sai và thư viện học liệu tiếng Anh trực tuyến gọn gàng, tập trung và theo sát tiến độ.",
+    "Hannah Tool của HannahCenter — công cụ luyện đề từng câu tập trung, ôn thẻ Flashcard 3D, nghe phát âm chuẩn và tương tác cùng Bé Cáo Hannah.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: "Hannah Tool",
+    statusBarStyle: "default",
+  },
   openGraph: {
-    title: "HECFlash · Luyện đề & Học tiếng Anh",
-    description: "Luyện đề thông minh, chấm điểm tức thì, giải thích chi tiết và theo dõi tiến bộ mỗi ngày.",
+    title: "Hannah Tool · HannahCenter — Học & Luyện đề Tiếng Anh vui nhộn",
+    description:
+      "Luyện đề từng câu tập trung, chấm điểm tức thì, nghe phát âm chuẩn và thăng hạng cùng Bé Cáo Hannah mỗi ngày.",
     type: "website",
     locale: "vi_VN",
   },
@@ -33,7 +57,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{ __html: appearanceInitScript }} />
       </head>
-      <body className={beVietnamPro.variable}>
+      <body className={`${nunito.variable} ${baloo2.variable}`}>
         <SiteFrame>{children}</SiteFrame>
       </body>
     </html>

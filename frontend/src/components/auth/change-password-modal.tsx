@@ -75,35 +75,35 @@ export function ChangePasswordModal({
       }}
     >
       <form onSubmit={handleSubmit} className="grid gap-4">
-        <label className="text-sm font-bold text-[#092b4c]">
+        <label className="font-display text-sm font-extrabold text-[var(--brand-blue-dark)]">
           Mật khẩu hiện tại
           <input
             name="currentPassword"
             type="password"
             required
-            className="field-control mt-1.5 h-11 px-3.5"
+            className="field-control mt-1.5 h-11 px-3.5 font-sans"
             placeholder="Nhập mật khẩu đang dùng"
           />
         </label>
-        <label className="text-sm font-bold text-[#092b4c]">
+        <label className="font-display text-sm font-extrabold text-[var(--brand-blue-dark)]">
           Mật khẩu mới (tối thiểu 8 ký tự)
           <input
             name="newPassword"
             type="password"
             required
             minLength={8}
-            className="field-control mt-1.5 h-11 px-3.5"
+            className="field-control mt-1.5 h-11 px-3.5 font-sans"
             placeholder="Nhập mật khẩu mới"
           />
         </label>
-        <label className="text-sm font-bold text-[#092b4c]">
+        <label className="font-display text-sm font-extrabold text-[var(--brand-blue-dark)]">
           Xác nhận mật khẩu mới
           <input
             name="confirmPassword"
             type="password"
             required
             minLength={8}
-            className="field-control mt-1.5 h-11 px-3.5"
+            className="field-control mt-1.5 h-11 px-3.5 font-sans"
             placeholder="Nhập lại mật khẩu mới"
           />
         </label>

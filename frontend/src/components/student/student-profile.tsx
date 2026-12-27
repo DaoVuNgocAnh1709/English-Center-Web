@@ -94,13 +94,12 @@ type Overview = {
 };
 
 const api = process.env.NEXT_PUBLIC_API_URL || "/api";
-const initials = (name: string) =>
-  name
-    .trim()
-    .split(/\s+/)
-    .slice(-2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("") || "HV";
+const initials = (name: string) => {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "HV";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
 
 const taskTypeLabels: Record<string, string> = {
   PHONETICS: "Ngữ âm / Phát âm",
@@ -168,24 +167,24 @@ export function StudentProfile() {
         <div className="surface-panel px-6 py-7 md:px-9 md:py-8">
           <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
             <div className="flex items-center gap-5">
-              <span className="grid h-20 w-20 shrink-0 place-items-center rounded-full bg-[#123d68] text-xl font-black text-white shadow-[0_12px_28px_rgba(18,61,104,.2)]">
+              <span className="grid h-20 w-20 shrink-0 place-items-center rounded-[24px] border-2 border-[var(--brand-red-dark)] bg-[var(--brand-red)] font-display text-2xl font-extrabold text-white shadow-[0_5px_0_var(--brand-red-dark)]">
                 {initials(data.user.fullName)}
               </span>
               <div>
-                <h1 className="text-2xl font-extrabold text-[#092b4c] md:text-3xl">
+                <h1 className="font-display text-2xl font-extrabold text-[var(--brand-blue-dark)] md:text-3xl">
                   {data.user.fullName}
                 </h1>
-                <p className="mt-2 flex items-center gap-2 text-sm text-slate-500">
+                <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-[var(--muted)]">
                   <Mail size={15} />
                   {data.user.email}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            <div className="flex items-center gap-3 rounded-2xl border-2 border-[var(--brand-aqua)]/40 bg-[var(--brand-aqua-soft)] px-4 py-3 text-sm text-[var(--brand-aqua-dark)] dark:text-[var(--brand-aqua)]">
               <ShieldCheck size={20} />
               <div>
-                <strong className="block">Tài khoản học viên</strong>
-                <span className="text-xs text-emerald-700">Đang hoạt động</span>
+                <strong className="block font-display">Tài khoản học viên</strong>
+                <span className="text-xs font-bold">Đang hoạt động</span>
               </div>
             </div>
           </div>
@@ -257,45 +256,45 @@ export function StudentProfile() {
         </div>
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[300px_1fr]">
-          <aside className="surface-panel h-fit p-6">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#092b4c]">
-              <UserRound size={20} />
+          <aside className="hec-card h-fit p-6">
+            <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[var(--brand-blue-dark)]">
+              <UserRound size={20} className="text-[var(--brand-red)]" />
               Thông tin tài khoản
             </h2>
             <dl className="mt-5 space-y-4 text-sm">
               <div>
-                <dt className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                <dt className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--muted)]">
                   Họ và tên
                 </dt>
-                <dd className="mt-1 font-bold text-slate-800">{data.user.fullName}</dd>
+                <dd className="mt-1 font-extrabold text-[var(--brand-blue-dark)]">{data.user.fullName}</dd>
               </div>
               <div>
-                <dt className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                <dt className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--muted)]">
                   Email đăng nhập
                 </dt>
-                <dd className="mt-1 break-all text-slate-600">{data.user.email}</dd>
+                <dd className="mt-1 break-all font-semibold text-[var(--muted)]">{data.user.email}</dd>
               </div>
               <div>
-                <dt className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                <dt className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--muted)]">
                   Vai trò
                 </dt>
                 <dd className="mt-1">
-                  <span className="inline-flex rounded-full bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-700">
+                  <span className="inline-flex rounded-full bg-[var(--brand-aqua-soft)] px-3 py-1 font-display text-xs font-extrabold text-[var(--brand-aqua-dark)] dark:text-[var(--brand-aqua)]">
                     Học viên
                   </span>
                 </dd>
               </div>
             </dl>
-            <div className="mt-6 border-t border-slate-100 pt-5">
-              <p className="text-xs leading-5 text-slate-500">
+            <div className="mt-6 border-t-2 border-[var(--line)] pt-5">
+              <p className="text-xs font-semibold leading-5 text-[var(--muted)]">
                 Thông tin cá nhân được trung tâm quản lý. Bạn có thể tự đổi mật khẩu bất cứ lúc nào.
               </p>
             </div>
             <Link href="/on-tap" className="btn-primary mt-5 w-full">
               <RotateCcw size={16} />
-              Mở trang Ôn tập
+              Mở trang Ôn tập & Flashcard
             </Link>
-            <Link href="/luyen-de" className="btn-outline mt-2.5 w-full">
+            <Link href="/luyen-de" className="btn-aqua mt-2.5 w-full">
               <PlayCircle size={17} />
               Luyện đề ngay
             </Link>
@@ -312,27 +311,27 @@ export function StudentProfile() {
           <div className="space-y-6">
             {/* Score Trend Chart & Skill Breakdown */}
             <div className="grid gap-6 xl:grid-cols-2">
-              <section className="surface-panel p-6">
+              <section className="hec-card p-6">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#092b4c]">
-                    <TrendingUp size={19} className="text-[#d91f2a]" />
+                  <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[var(--brand-blue-dark)]">
+                    <TrendingUp size={19} className="text-[var(--brand-aqua)]" />
                     Biểu đồ tiến bộ điểm số
                   </h2>
-                  <span className="text-xs font-semibold text-slate-400">
+                  <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-xs font-bold text-[var(--muted)]">
                     {chartAttempts.length} đề gần nhất
                   </span>
                 </div>
                 {chartAttempts.length > 0 ? (
                   <div className="mt-6">
-                    <div className="flex h-44 items-end gap-2.5 border-b border-slate-200 pb-2">
+                    <div className="flex h-44 items-end gap-2.5 border-b-2 border-[var(--line)] pb-2">
                       {chartAttempts.map((item) => {
-                        const heightPct = Math.max(10, item.percent);
+                        const heightPct = Math.max(12, item.percent);
                         const barColor =
                           item.percent >= 80
-                            ? "bg-emerald-500"
+                            ? "bg-[var(--brand-aqua)]"
                             : item.percent >= 60
-                              ? "bg-[#123d68]"
-                              : "bg-[#d91f2a]";
+                              ? "bg-[var(--brand-mango)]"
+                              : "bg-[var(--brand-red)]";
                         return (
                           <Link
                             key={item.id}
@@ -340,11 +339,11 @@ export function StudentProfile() {
                             title={`${item.examTitle}: ${item.earned}/${item.possible} (${item.percent}%)`}
                             className="group flex flex-1 flex-col items-center justify-end gap-1.5"
                           >
-                            <span className="text-[11px] font-extrabold text-[#092b4c]">
+                            <span className="font-display text-xs font-extrabold text-[var(--brand-blue-dark)]">
                               {item.percent}%
                             </span>
                             <div
-                              className={`w-full max-w-10 rounded-t-lg transition-all group-hover:opacity-85 ${barColor}`}
+                              className={`w-full max-w-10 rounded-t-2xl transition-all group-hover:brightness-105 ${barColor}`}
                               style={{ height: `${heightPct}%` }}
                             />
                           </Link>
@@ -355,7 +354,7 @@ export function StudentProfile() {
                       {chartAttempts.map((item, idx) => (
                         <span
                           key={item.id}
-                          className="flex-1 truncate text-center text-[10px] font-semibold text-slate-500"
+                          className="flex-1 truncate text-center text-[11px] font-bold text-[var(--muted)]"
                           title={item.examTitle}
                         >
                           Đề {idx + 1}
@@ -364,19 +363,19 @@ export function StudentProfile() {
                     </div>
                   </div>
                 ) : (
-                  <div className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                  <div className="mt-5 rounded-2xl border-2 border-dashed border-[var(--line)] p-6 text-center text-xs font-semibold text-[var(--muted)]">
                     Hoàn thành ít nhất 1 đề luyện tập để xem biểu đồ tiến bộ của bạn.
                   </div>
                 )}
               </section>
 
-              <section className="surface-panel p-6">
+              <section className="hec-card p-6">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#092b4c]">
-                    <GraduationCap size={19} className="text-[#123d68]" />
+                  <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[var(--brand-blue-dark)]">
+                    <GraduationCap size={19} className="text-[var(--brand-grape)]" />
                     Điểm mạnh & Điểm yếu
                   </h2>
-                  <span className="text-xs font-semibold text-slate-400">
+                  <span className="rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-xs font-bold text-[var(--muted)]">
                     Theo dạng bài
                   </span>
                 </div>
@@ -386,27 +385,27 @@ export function StudentProfile() {
                       const label = taskTypeLabels[skill.taskType] || skill.taskType;
                       const badge =
                         skill.accuracyPercent >= 80
-                          ? { text: "Điểm mạnh", cls: "bg-emerald-50 text-emerald-700", bar: "bg-emerald-500" }
+                          ? { text: "Điểm mạnh", cls: "bg-[var(--brand-aqua-soft)] text-[var(--brand-aqua-dark)] dark:text-[var(--brand-aqua)]", bar: "bg-[var(--brand-aqua)]" }
                           : skill.accuracyPercent >= 60
-                            ? { text: "Khá tốt", cls: "bg-blue-50 text-[#123d68]", bar: "bg-[#123d68]" }
-                            : { text: "Cần ôn thêm", cls: "bg-red-50 text-[#d91f2a]", bar: "bg-[#d91f2a]" };
+                            ? { text: "Khá tốt", cls: "bg-[var(--brand-amber-soft)] text-[#9e5d00] dark:text-[var(--brand-mango)]", bar: "bg-[var(--brand-mango)]" }
+                            : { text: "Cần ôn thêm", cls: "bg-[var(--brand-red-soft)] text-[var(--brand-red-dark)]", bar: "bg-[var(--brand-red)]" };
                       return (
                         <div key={skill.taskType}>
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-bold text-slate-700">{label}</span>
+                            <span className="font-extrabold text-[var(--brand-blue-dark)]">{label}</span>
                             <div className="flex items-center gap-2">
-                              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}>
+                              <span className={`rounded-full px-2.5 py-0.5 font-display text-[10px] font-extrabold ${badge.cls}`}>
                                 {badge.text}
                               </span>
-                              <strong className="tabular-nums text-[#092b4c]">
+                              <strong className="tabular-nums text-[var(--brand-blue-dark)]">
                                 {skill.accuracyPercent}% ({skill.correct}/{skill.total})
                               </strong>
                             </div>
                           </div>
-                          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
+                          <div className="mt-1.5 h-2.5 overflow-hidden rounded-full border border-[var(--line)] bg-[var(--surface)]">
                             <div
                               className={`h-full rounded-full transition-all ${badge.bar}`}
-                              style={{ width: `${skill.accuracyPercent}%` }}
+                              style={{ width: `${Math.max(skill.accuracyPercent, 4)}%` }}
                             />
                           </div>
                         </div>
@@ -414,7 +413,7 @@ export function StudentProfile() {
                     })}
                   </div>
                 ) : (
-                  <div className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                  <div className="mt-5 rounded-2xl border-2 border-dashed border-[var(--line)] p-6 text-center text-xs font-semibold text-[var(--muted)]">
                     Hệ thống sẽ tự động phân tích điểm mạnh/yếu ngay sau khi bạn nộp bài luyện đề đầu tiên.
                   </div>
                 )}
@@ -423,22 +422,22 @@ export function StudentProfile() {
 
             {/* Mistake Review Notebook */}
             {mistakes.length > 0 && (
-              <section className="surface-panel p-6 md:p-7">
+              <section className="hec-card p-6 md:p-7">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="flex items-center gap-2 text-xl font-extrabold text-[#092b4c]">
-                      <RotateCcw size={19} className="text-[#d91f2a]" />
+                    <h2 className="flex items-center gap-2 font-display text-xl font-extrabold text-[var(--brand-blue-dark)]">
+                      <RotateCcw size={19} className="text-[var(--brand-red)]" />
                       Sổ tay ôn tập câu làm sai ({mistakes.length})
                     </h2>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Xem lại các câu trả lời chưa chính xác gần đây để tránh lặp lại lỗi tương tự.
+                    <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+                      Xem lại các câu trả lời chưa chính xác gần đây hoặc qua trang Ôn tập chơi thẻ Flashcard 3D.
                     </p>
                   </div>
                   {mistakes.length > 5 && (
                     <button
                       type="button"
                       onClick={() => setShowAllMistakes((v) => !v)}
-                      className="text-xs font-extrabold text-[#123d68] hover:text-[#d91f2a]"
+                      className="font-display text-xs font-extrabold text-[var(--brand-red)] hover:underline"
                     >
                       {showAllMistakes ? "Thu gọn" : `Xem tất cả ${mistakes.length} câu`}
                     </button>
@@ -448,38 +447,38 @@ export function StudentProfile() {
                   {visibleMistakes.map((item) => (
                     <article
                       key={item.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-4"
+                      className="rounded-2xl border-2 border-[var(--line)] bg-[var(--bg-cream)]/60 p-4"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="font-extrabold text-[#123d68]">
+                        <span className="font-display font-extrabold text-[var(--brand-blue-dark)]">
                           {item.examTitle} · Câu {item.position}
                         </span>
                         <div className="flex items-center gap-2">
-                          <span className="rounded-full bg-slate-200/80 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+                          <span className="rounded-full bg-[var(--brand-grape-soft)] px-2.5 py-0.5 font-display text-[11px] font-extrabold text-[var(--brand-grape-dark)] dark:text-[var(--brand-grape)]">
                             {taskTypeLabels[item.taskType] || item.taskType}
                           </span>
                           <Link
                             href={`/luyen-de/${item.examSlug}`}
-                            className="font-extrabold text-[#d91f2a] hover:underline"
+                            className="font-display font-extrabold text-[var(--brand-red)] hover:underline"
                           >
                             Làm lại đề →
                           </Link>
                         </div>
                       </div>
-                      <p className="mt-2 text-sm font-semibold leading-6 text-[#092b4c]">
+                      <p className="mt-2 text-sm font-bold leading-6 text-[var(--brand-blue-dark)]">
                         {renderFormattedText(item.content)}
                       </p>
                       <div className="mt-2.5 flex flex-wrap gap-3 text-xs">
-                        <span className="rounded-lg bg-red-50 px-2.5 py-1 font-semibold text-red-700">
+                        <span className="rounded-xl bg-[var(--brand-red-soft)] px-3 py-1 font-bold text-[var(--brand-red-dark)]">
                           Bạn chọn: {stripFormattedText(item.studentAnswer)}
                         </span>
-                        <span className="rounded-lg bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800">
+                        <span className="rounded-xl bg-[var(--brand-aqua-soft)] px-3 py-1 font-extrabold text-[var(--brand-aqua-dark)] dark:text-[var(--brand-aqua)]">
                           Đáp án đúng: {stripFormattedText(item.correctAnswer)}
                         </span>
                       </div>
                       {item.explanation && (
-                        <div className="mt-2.5 rounded-lg border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-xs leading-5 text-slate-700">
-                          <strong className="text-indigo-800">💡 Giải thích: </strong>
+                        <div className="mt-2.5 rounded-xl border-2 border-[var(--brand-grape)]/25 bg-[var(--brand-grape-soft)] px-3.5 py-2 text-xs font-semibold leading-5 text-[var(--brand-blue-dark)]">
+                          <strong className="font-display text-[var(--brand-grape-dark)] dark:text-[var(--brand-grape)]">Giải thích: </strong>
                           {renderFormattedText(item.explanation)}
                         </div>
                       )}
@@ -490,38 +489,38 @@ export function StudentProfile() {
             )}
 
             {/* Enrolled Courses */}
-            <section className="surface-panel p-6 md:p-7">
+            <section className="hec-card p-6 md:p-7">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-xl font-extrabold text-[#092b4c]">
+                <h2 className="font-display text-xl font-extrabold text-[var(--brand-blue-dark)]">
                   Khóa học đang tham gia
                 </h2>
-                <Link href="/khoa-hoc" className="text-sm font-extrabold text-[#123d68]">
+                <Link href="/khoa-hoc" className="font-display text-sm font-extrabold text-[var(--brand-red)] hover:underline">
                   Xem tất cả khóa học →
                 </Link>
               </div>
-              <div className="mt-6 space-y-4">
+              <div className="mt-5 space-y-4">
                 {data.enrollments?.map((item) => (
                   <article
                     key={item.id}
-                    className="rounded-2xl border border-slate-200 p-5 transition hover:border-[#123d68]/25 hover:shadow-[0_12px_35px_rgba(9,43,76,.07)]"
+                    className="rounded-2xl border-2 border-[var(--line)] bg-[var(--surface)]/35 p-5 transition hover:border-[var(--brand-red)]"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
-                        <h3 className="font-extrabold text-[#092b4c]">
+                        <h3 className="font-display text-lg font-extrabold text-[var(--brand-blue-dark)]">
                           {item.course.title}
                         </h3>
-                        <p className="mt-1 text-xs text-slate-500">
+                        <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
                           Độ tuổi: {item.course.ageRange}
                         </p>
                       </div>
-                      <strong className="rounded-full bg-[#fff0f1] px-3 py-1 text-sm text-[#d91f2a]">
+                      <strong className="rounded-full bg-[var(--brand-red-soft)] px-3.5 py-1 font-display text-sm font-extrabold text-[var(--brand-red-dark)]">
                         {item.progress}%
                       </strong>
                     </div>
-                    <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100">
+                    <div className="mt-4 h-2.5 overflow-hidden rounded-full border border-[var(--line)] bg-[var(--surface-card)]">
                       <div
-                        className="h-full rounded-full bg-[#d91f2a] transition-[width]"
-                        style={{ width: `${item.progress}%` }}
+                        className="h-full rounded-full bg-[var(--brand-aqua)] transition-[width]"
+                        style={{ width: `${Math.max(item.progress, 3)}%` }}
                       />
                     </div>
                     <div className="mt-5 grid gap-2">
@@ -532,10 +531,10 @@ export function StudentProfile() {
                         return (
                           <div
                             key={lesson.id}
-                            className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3"
+                            className="flex items-center justify-between gap-3 rounded-xl border-2 border-[var(--line)]/70 bg-[var(--surface-card)] px-4 py-3"
                           >
-                            <span className="flex items-center gap-2 text-xs font-bold text-slate-700">
-                              <CheckCircle2 size={15} className="text-slate-400" />
+                            <span className="flex items-center gap-2 text-xs font-bold text-[var(--brand-blue-dark)]">
+                              <CheckCircle2 size={15} className="text-[var(--brand-aqua)]" />
                               {index + 1}. {lesson.title}
                             </span>
                             {lessonUrl ? (
@@ -543,12 +542,12 @@ export function StudentProfile() {
                                 href={lessonUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="shrink-0 text-xs font-extrabold text-[#d91f2a]"
+                                className="shrink-0 font-display text-xs font-extrabold text-[var(--brand-red)] hover:underline"
                               >
-                                Mở bài
+                                Mở bài →
                               </a>
                             ) : (
-                              <span className="shrink-0 text-[11px] text-slate-400">
+                              <span className="shrink-0 text-[11px] font-bold text-[var(--muted)]">
                                 Chờ học liệu
                               </span>
                             )}
@@ -558,21 +557,21 @@ export function StudentProfile() {
                     </div>
                     <Link
                       href={`/khoa-hoc/${item.course.slug}`}
-                      className="mt-5 inline-flex text-xs font-extrabold text-[#123d68]"
+                      className="mt-5 inline-flex font-display text-xs font-extrabold text-[var(--brand-red)] hover:underline"
                     >
                       Xem chi tiết chương trình →
                     </Link>
                   </article>
                 ))}
                 {!data.enrollments?.length && (
-                  <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center">
-                    <BookOpen className="mx-auto text-slate-300" size={34} />
-                    <p className="mt-3 text-sm text-slate-500">
+                  <div className="rounded-2xl border-2 border-dashed border-[var(--line)] p-8 text-center">
+                    <BookOpen className="mx-auto text-[var(--muted)]/50" size={34} />
+                    <p className="mt-3 text-sm font-semibold text-[var(--muted)]">
                       Bạn chưa được ghi danh vào khóa học nào.
                     </p>
                     <Link
                       href="/lien-he"
-                      className="mt-4 inline-flex text-sm font-extrabold text-[#d91f2a]"
+                      className="mt-4 inline-flex font-display text-sm font-extrabold text-[var(--brand-red)] hover:underline"
                     >
                       Liên hệ trung tâm →
                     </Link>

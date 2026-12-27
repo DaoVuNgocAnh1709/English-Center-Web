@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { QuestionKind, QuestionTaskType } from "@prisma/client";
 import { ImportedQuestion } from "./question-importer";
+import { normalizeAndValidateQuestions } from "./exam-normalizer";
 
 type GeminiUsage = {
   inputTokens: number;
@@ -38,6 +39,7 @@ const responseSchema = {
           "content",
           "options",
           "answer",
+          "explanation",
           "points",
           "sourcePage",
           "confidence",
@@ -66,6 +68,7 @@ const responseSchema = {
             items: { type: "string" },
           },
           answer: { type: "string" },
+          explanation: { type: "string" },
           points: { type: "number" },
           sourcePage: { type: "integer" },
           confidence: { type: "number" },
@@ -86,30 +89,30 @@ const responseSchema = {
 };
 
 const prompt = `
-Chuyển toàn bộ đề tiếng Anh trong PDF thành dữ liệu câu hỏi web.
+Chuyển toàn bộ đề tiếng Anh trong tài liệu (PDF hoặc Word) thành dữ liệu câu hỏi web chuẩn xác tuyệt đối.
 
 Quy tắc bắt buộc:
-- Giữ nguyên nội dung câu hỏi và lựa chọn; không dịch, không viết lại.
-- Không coi tiêu đề, từ vựng giải nghĩa, ví dụ, đáp án mẫu hoặc nội dung bài đọc là câu hỏi độc lập.
-- Đoạn văn/hướng dẫn dùng chung đặt trong trường section của các câu liên quan.
-- SINGLE_CHOICE: chọn đúng một phương án.
-- MULTIPLE_CHOICE: có thể chọn từ hai phương án đúng trở lên.
+- Giữ nguyên nguyên văn nội dung câu hỏi và lựa chọn; không dịch, không tự ý sửa đề.
+- TUYỆT ĐỐI KHÔNG bỏ sót chỗ trống điền từ: mọi chỗ trống trong câu hỏi hoặc đoạn văn PHẢI giữ nguyên dưới dạng "_____" (5 dấu gạch dưới), ví dụ: "He said that he _____ to Ha Long Bay."
+- Không coi tiêu đề, từ vựng giải nghĩa, ví dụ, dịch bài đọc, hoặc phần đáp án/lời giải cuối đề là câu hỏi mới.
+- QUAN TRỌNG VỀ PHẦN LỜI GIẢI / ĐÁP ÁN CUỐI ĐỀ (sau "--- THE END ---", "ĐÁP ÁN", "ANSWER KEY", "HƯỚNG DẪN GIẢI"):
+  + TUYỆT ĐỐI KHÔNG tạo lại câu hỏi bị trùng từ phần đáp án/lời giải! Mỗi câu hỏi trong đề chỉ xuất hiện ĐÚNG 1 LẦN trong mảng questions.
+  + BẮT BUỘC đối chiếu phần đáp án/lời giải để điền chính xác trường 'answer' (với trắc nghiệm chỉ ghi 1 chữ cái in hoa A/B/C/D) và trích nguyên lời giải chi tiết vào trường 'explanation'. Nếu tài liệu không có đáp án, trả chuỗi rỗng "". Tuyệt đối không tự giải đề.
+- QUAN TRỌNG VỀ BÀI ĐỌC & BÀI ĐỤC LỖ (CLOZE PASSAGE / WORD-BANK / READING COMPREHENSION):
+  + Khi nhiều câu hỏi cùng chung 1 đoạn văn, thông báo, quảng cáo, bài đọc hiểu hoặc khung từ vựng gợi ý (word box): BẮT BUỘC đặt TOÀN BỘ hướng dẫn + khung từ (nếu có) + toàn bộ đoạn văn nguyên vẹn vào trường 'section' của TẤT CẢ các câu thuộc bài đó (tuyệt đối không cắt đoạn văn thành từng mẩu nhét vào 'content'!).
+  + Trong đoạn văn đục lỗ (Cloze), giữ rõ đánh số từng chỗ trống theo định dạng chuẩn "(1) _____", "(2) _____", "(28) _____",... khớp đúng với số trong 'sourceLabel'.
+  + Với câu đục lỗ không có câu hỏi riêng ngoài 4 phương án A–D, ghi 'content' thật rõ ràng kiểu: "Chọn phương án thích hợp cho chỗ trống (28)." (với trắc nghiệm) hoặc "Điền từ thích hợp vào chỗ trống (1)." (với điền từ). Không lặp lại đoạn văn hay các phương án A–D trong 'content'.
+- QUAN TRỌNG VỀ GẠCH CHÂN: Nếu trong câu hỏi hoặc lựa chọn A–D có chữ/cụm từ được gạch chân (đặc biệt dạng PRONUNCIATION phát âm, CLOSEST/OPPOSITE đồng nghĩa/trái nghĩa, ERROR_CORRECTION tìm lỗi sai), BẮT BUỘC bọc đúng phần gạch chân trong cặp dấu gạch dưới kép __như thế này__ (ví dụ: "A. l__a__yer", "B. fr__a__me", "The house was __extensively__ damaged"). Tuyệt đối không dùng __ cho chỗ trống điền từ (chỗ trống dùng "_____").
+- SINGLE_CHOICE: chọn đúng 1 phương án (các mục trong 'options' theo định dạng "A. ...", "B. ...", "C. ...", "D. ...").
+- MULTIPLE_CHOICE: chọn từ 2 phương án đúng trở lên.
 - TRUE_FALSE: nhận định đúng/sai.
-- SHORT_TEXT dùng cho điền từ, viết lại câu hoặc câu trả lời ngắn.
-- ESSAY dùng cho bài viết dài.
-- content không được lặp lại các lựa chọn A–D đã đặt trong options.
-- Dạng dùng từ gợi ý để viết một câu hoàn chỉnh là SHORT_TEXT, không phải ESSAY.
-- taskType phải phân loại ý nghĩa bài tập: PRONUNCIATION, STRESS, VOCABULARY, SYNONYM, ANTONYM, PHRASAL_VERB, GRAMMAR, GAP_FILL, FUNCTIONAL_COMMUNICATION, PASSIVE_VOICE, REPORTED_SPEECH, CONDITIONAL_SENTENCE, RELATIVE_CLAUSE, TAG_QUESTION, WORD_FORM, VERB_FORM, CLOZE, READING_COMPREHENSION, MULTIPLE_SELECT, TRUE_FALSE, MATCHING, ORDERING, ERROR_CORRECTION, SENTENCE_COMBINATION, SENTENCE_REWRITE, SENTENCE_BUILDING, TRANSLATION, LISTENING, DICTATION, WRITING, GENERAL hoặc OTHER.
-- QUAN TRỌNG VỀ ĐÁP ÁN: Hãy kiểm tra kỹ toàn bộ tài liệu, đặc biệt là BẢNG ĐÁP ÁN (ANSWER KEY / ĐÁP ÁN / KEYS) thường nằm ở cuối trang hoặc cuối đề thi (ví dụ: 1.A, 2.B, 3.C... hoặc bảng chia cột đáp án). Nếu tài liệu có bảng đáp án này, BẮT BUỘC bạn phải đọc bảng này và gán chính xác đáp án (field 'answer') cho từng câu hỏi tương ứng theo số thứ tự câu. Nếu trong chính câu hỏi có khoanh tròn hoặc bôi đậm đáp án đúng, cũng lấy đáp án đó. Chỉ khi tài liệu hoàn toàn không có đáp án ở bất kỳ đâu mới trả chuỗi rỗng. Tuyệt đối không tự suy luận giải đề.
-- Nếu trong câu hỏi hoặc lựa chọn A–D có chữ/âm tiết được gạch chân (đặc biệt ở dạng PRONUNCIATION phát âm hoặc ERROR_CORRECTION tìm lỗi sai), bắt buộc giữ nguyên bằng cách bọc đúng phần gạch chân trong cặp dấu gạch dưới kép __như thế này__ (ví dụ: "A. l__a__yer", "B. fr__a__me", "She __go__ to school"). Tuyệt đối không dùng __ cho chỗ trống điền từ (chỗ trống điền từ dùng "_____").
-- sourcePage là số trang trong PDF được gửi, bắt đầu từ 1.
-- sourceLabel giữ số hoặc nhãn câu trong tài liệu. Nếu không có nhãn rõ ràng, dùng thứ tự câu.
-- confidence phản ánh độ chắc chắn rằng câu và các lựa chọn đã được tách đúng.
-- Với MATCHING, dùng SHORT_TEXT; interactionData.matchingLeft chứa nguyên văn danh sách cột trái và matchingRight chứa nguyên văn danh sách cột phải. Hai danh sách độc lập, không tự ghép đáp án. Các mảng khác để rỗng.
-- Với ORDERING, dùng SHORT_TEXT; interactionData.orderingItems chứa nguyên văn các mục theo thứ tự đang hiển thị trong đề, không tự giải hoặc sắp đúng. Các mảng khác để rỗng.
-- Nếu PDF ghi rõ đáp án MATCHING, answer là chuỗi JSON object với khóa "0", "1"... theo vị trí matchingLeft và giá trị là nguyên văn mục matchingRight tương ứng. Nếu PDF ghi rõ đáp án ORDERING, answer là chuỗi JSON array các mục theo thứ tự đúng.
-- Với dạng khác, cả ba mảng trong interactionData để rỗng.
-- Không được bỏ qua câu chỉ vì không có đáp án.
+- SHORT_TEXT: điền từ, chia động từ, viết lại câu, nối câu, dựng câu từ từ gợi ý.
+- ESSAY: chỉ dùng cho bài viết đoạn văn / bài luận / viết email dài.
+- Không lặp lại số thứ tự câu (như "6. ", "Question 12: ") ở đầu trường 'content' (số câu đã lưu riêng trong 'sourceLabel').
+- taskType phải phân loại chính xác: PRONUNCIATION, STRESS, VOCABULARY, SYNONYM, ANTONYM, PHRASAL_VERB, GRAMMAR, GAP_FILL, FUNCTIONAL_COMMUNICATION, PASSIVE_VOICE, REPORTED_SPEECH, CONDITIONAL_SENTENCE, RELATIVE_CLAUSE, TAG_QUESTION, WORD_FORM, VERB_FORM, CLOZE, READING_COMPREHENSION, MULTIPLE_SELECT, TRUE_FALSE, MATCHING, ORDERING, ERROR_CORRECTION, SENTENCE_COMBINATION, SENTENCE_REWRITE, SENTENCE_BUILDING, TRANSLATION, LISTENING, DICTATION, WRITING, GENERAL hoặc OTHER.
+- Với MATCHING, dùng SHORT_TEXT; interactionData.matchingLeft & matchingRight chứa danh sách gốc hai cột. Với ORDERING (kéo thả không phải trắc nghiệm A–D), dùng SHORT_TEXT; interactionData.orderingItems chứa danh sách gốc. Nếu là câu sắp xếp đoạn hội thoại/đoạn văn có 4 lựa chọn A–D (như "A. b - a - c"), dùng SINGLE_CHOICE và để mảng interactionData rỗng!
+- sourcePage là số trang (bắt đầu từ 1). sourceLabel là số/nhãn câu gốc (ví dụ "1", "28").
+- Không được bỏ qua câu nào chỉ vì chưa có đáp án.
 `;
 
 function numberValue(value: unknown) {
@@ -451,15 +454,16 @@ export class GeminiImportService {
             content: normalizedContent,
             options: normalizedOptions,
             answer: row.answer == null ? null : textValue(row.answer, 1_000) || null,
+            explanation: row.explanation == null ? null : textValue(row.explanation, 4_000) || null,
             points: Math.max(0.1, Math.min(100, numberValue(row.points) || 1)),
             sourcePage: Math.max(1, Math.trunc(numberValue(row.sourcePage) || 1)),
             recognitionConfidence: confidence,
             reviewFlags: flags,
             sourceBounds: null,
           }];
-        })
-        .map((question, index) => ({ ...question, position: index + 1 }));
-      if (!questions.length)
+        });
+      const normalized = normalizeAndValidateQuestions(questions, { deduplicate: true });
+      if (!normalized.questions.length)
         return {
           status: "INVALID",
           model,
@@ -470,11 +474,12 @@ export class GeminiImportService {
       return {
         status: "SUCCESS",
         model,
-        questions,
+        questions: normalized.questions,
         warnings: [
           ...(Array.isArray(parsed.warnings)
             ? parsed.warnings.map((item) => textValue(item, 300)).filter(Boolean).slice(0, 20)
             : []),
+          ...normalized.warnings,
           "Đề được Gemini chuẩn hóa; giáo viên vẫn cần đối chiếu trước khi xuất bản.",
         ],
         usage: {

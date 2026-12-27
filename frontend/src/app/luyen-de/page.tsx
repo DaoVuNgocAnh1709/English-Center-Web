@@ -337,20 +337,20 @@ export default function ExamListPage() {
           onClose={() => setSelected(null)}
           size="md"
         >
-          <p className="text-sm leading-7 text-slate-600">
+          <p className="text-sm font-semibold leading-7 text-[var(--muted)]">
             {selected.summary ||
-              "Luyện tập trực tiếp trên web, tự động lưu tiến độ và chấm các câu đã có đáp án."}
+              "Luyện tập từng câu trực tiếp trên web, tự động lưu tiến độ và chấm điểm tức thì cùng Bé Cáo HEC."}
           </p>
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl bg-[#edf3f8] p-4">
-              <Clock3 size={19} className="text-[#123d68]" />
-              <strong className="mt-2 block text-sm text-[#092b4c]">
+            <div className="rounded-2xl border-2 border-[var(--brand-sky)]/35 bg-[var(--brand-sky-soft)] p-4">
+              <Clock3 size={19} className="text-[var(--brand-sky-dark)]" />
+              <strong className="mt-2 block font-display text-sm text-[var(--brand-blue-dark)]">
                 {selected.durationMinutes} phút làm bài
               </strong>
             </div>
-            <div className="rounded-xl bg-[#edf3f8] p-4">
-              <FileCheck2 size={19} className="text-[#123d68]" />
-              <strong className="mt-2 block text-sm text-[#092b4c]">
+            <div className="rounded-2xl border-2 border-[var(--brand-mango)]/40 bg-[var(--brand-amber-soft)] p-4">
+              <FileCheck2 size={19} className="text-[#b86e00]" />
+              <strong className="mt-2 block font-display text-sm text-[var(--brand-blue-dark)]">
                 {selected.questions.length} câu hỏi
               </strong>
             </div>
@@ -358,42 +358,42 @@ export default function ExamListPage() {
 
           {authenticated ? (
             <div className="mt-6">
-              <h3 className="flex items-center gap-2 font-extrabold text-[#092b4c]">
-                <History size={18} /> Lịch sử gần nhất của bạn
+              <h3 className="flex items-center gap-2 font-display text-base font-extrabold text-[var(--brand-blue-dark)]">
+                <History size={18} className="text-[var(--brand-red)]" /> Lịch sử gần nhất của bạn
               </h3>
               <div className="mt-3 space-y-2">
                 {selectedHistory.map((attempt) => (
                   <Link
                     key={attempt.id}
                     href={`/luyen-de/${selected.slug}?attemptId=${encodeURIComponent(attempt.id)}`}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm transition-colors hover:border-[#123d68] hover:bg-[#f7f9fb]"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[var(--line)] bg-[var(--surface-card)] px-4 py-3 text-sm transition-colors hover:border-[var(--brand-red)] hover:bg-[var(--surface)]/50"
                   >
                     <div>
-                      <strong className="text-[#092b4c]">
+                      <strong className="font-display text-[var(--brand-blue-dark)]">
                         {attempt.status === "DRAFT"
                           ? "Đang làm"
                           : attempt.status === "SUBMITTED"
                             ? "Chờ giáo viên chấm"
                             : "Đã chấm"}
                       </strong>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
                         {new Date(attempt.updatedAt).toLocaleString("vi-VN")}
                       </p>
                     </div>
                     {attempt.status !== "DRAFT" ? (
-                      <span className="font-bold text-[#123d68]">
+                      <span className="font-display font-extrabold text-[var(--brand-aqua-dark)] dark:text-[var(--brand-aqua)]">
                         {attempt.pending > 0
                           ? `${attempt.pending} câu chờ chấm`
                           : `${attempt.earned + attempt.manualEarned}/${attempt.possible + attempt.manualPossible} điểm`}
-                        <span className="ml-2 text-xs text-[#d91f2a]">Xem →</span>
+                        <span className="ml-2 text-xs text-[var(--brand-red)]">Xem →</span>
                       </span>
                     ) : (
-                      <span className="text-xs font-bold text-[#d91f2a]">Tiếp tục →</span>
+                      <span className="font-display text-xs font-extrabold text-[var(--brand-red)]">Tiếp tục →</span>
                     )}
                   </Link>
                 ))}
                 {!selectedHistory.length && (
-                  <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
+                  <p className="rounded-2xl bg-[var(--surface)] p-4 text-sm font-semibold text-[var(--muted)]">
                     Bạn chưa làm đề này lần nào.
                   </p>
                 )}
@@ -402,43 +402,42 @@ export default function ExamListPage() {
           ) : (
             <>
               {guestDraft && (
-                <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/80 p-4 text-sm text-[#092b4c]">
+                <div className="mt-5 rounded-2xl border-2 border-[var(--brand-sky)]/40 bg-[var(--brand-sky-soft)] p-4 text-sm text-[var(--brand-blue-dark)]">
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <p className="font-bold">Có một bài làm dở trên máy này</p>
-                      <p className="mt-0.5 text-xs text-slate-600">
+                      <p className="font-display font-extrabold">Có một bài làm dở trên máy này</p>
+                      <p className="mt-0.5 text-xs font-semibold text-[var(--muted)]">
                         Người làm:{" "}
                         <strong>
                           {guestDraft.participantName || "Khách"}
                         </strong>
                       </p>
                     </div>
-                    <span className="rounded-full bg-blue-100 px-2.5 py-1 text-xs font-bold text-blue-800">
+                    <span className="rounded-full bg-[var(--brand-sky)] px-3 py-1 font-display text-xs font-extrabold text-white">
                       Đang làm
                     </span>
                   </div>
                 </div>
               )}
-              <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-                <strong>Đăng nhập để lưu lịch sử làm bài.</strong>
-                <p>
-                  Bạn vẫn có thể làm với tên khách, nhưng lịch sử sẽ không được
-                  lưu vào hồ sơ học viên.
+              <div className="mt-5 rounded-2xl border-2 border-[var(--brand-mango)]/45 bg-[var(--brand-amber-soft)] p-4 text-sm font-semibold leading-6 text-[#7c4a00] dark:text-[var(--brand-mango)]">
+                <strong className="font-display">Đăng nhập để lưu lịch sử làm bài & tích XP!</strong>
+                <p className="mt-1 text-xs">
+                  Bạn vẫn có thể làm ngay bằng tên khách, hoặc đăng nhập để mở khóa thẻ Flashcard 3D ôn câu sai.
                 </p>
                 <Link
                   href={{
                     pathname: "/dang-nhap",
                     query: { returnTo: `/luyen-de?exam=${selected.slug}` },
                   }}
-                  className="mt-3 inline-flex items-center gap-2 font-bold text-[#123d68]"
+                  className="mt-3 inline-flex items-center gap-2 font-display text-xs font-extrabold text-[var(--brand-red-dark)] underline underline-offset-4"
                 >
-                  <LogIn size={16} /> Đăng nhập tài khoản
+                  <LogIn size={15} /> Đăng nhập tài khoản
                 </Link>
               </div>
             </>
           )}
 
-          <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
+          <div className="mt-6 flex flex-col-reverse gap-3 border-t-2 border-[var(--line)] pt-5 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={() => setSelected(null)}

@@ -53,8 +53,15 @@ export class StaffContentController {
   @Get("exam-template") async examTemplate(@Res() res: Response) {
     res
       .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-      .setHeader("Content-Disposition", "attachment; filename=bright-path-exam-template.xlsx")
+      .setHeader("Content-Disposition", "attachment; filename=hannah-tool-exam-template.xlsx")
       .send(await this.service.examTemplate());
+  }
+  @Post("sources/probe")
+  @UseInterceptors(
+    FileInterceptor("file", { limits: { fileSize: 15 * 1024 * 1024 } }),
+  )
+  probeSource(@UploadedFile() file: Upload) {
+    return this.service.probeUploadedFile(file);
   }
   @Post("sources")
   @UseInterceptors(
@@ -139,6 +146,59 @@ export class StaffContentController {
     @CurrentUser() user: AccessPayload,
   ) {
     return this.service.createExam(body, user.sub, user.role);
+  }
+  @Post("exams/import-file")
+  @UseInterceptors(
+    FileInterceptor("file", { limits: { fileSize: 15 * 1024 * 1024 } }),
+  )
+  importExamFile(
+    @UploadedFile() file: Upload,
+    @Body()
+    body: {
+      title: string;
+      summary?: string;
+      schoolLevel: string;
+      grade: string;
+      startPage?: string;
+      endPage?: string;
+      durationMinutes?: string;
+      answerText?: string;
+      showAnswers?: string;
+      extractQuestions?: string;
+    },
+    @CurrentUser() user: AccessPayload,
+  ) {
+    return this.service.importExamFileDirect(
+      file,
+      {
+        title: body.title,
+        summary: body.summary,
+        schoolLevel: body.schoolLevel,
+        grade: Number(body.grade),
+        startPage: body.startPage ? Number(body.startPage) : undefined,
+        endPage: body.endPage ? Number(body.endPage) : undefined,
+        durationMinutes: body.durationMinutes ? Number(body.durationMinutes) : 45,
+        answerText: body.answerText,
+        showAnswers: body.showAnswers !== "false",
+        extractQuestions: body.extractQuestions !== "false",
+      },
+      user.sub,
+      user.role,
+    );
+  }
+  @Get("exams/:id/export-excel") async exportExamExcel(
+    @Param("id") id: string,
+    @CurrentUser() user: AccessPayload,
+    @Res() res: Response,
+  ) {
+    const exported = await this.service.exportExamExcel(id, user.sub, user.role);
+    res
+      .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+      .setHeader(
+        "Content-Disposition",
+        `attachment; filename="${exported.fileName}"`,
+      )
+      .send(exported.buffer);
   }
   @Post("exams/quick-import") quickImportExam(
     @Body()

@@ -19,7 +19,7 @@ export default function ContactPage() {
               Thông tin hỗ trợ
             </h2>
             <p className="mt-4 text-sm leading-7 text-[var(--muted)]">
-              Đội ngũ tư vấn và giáo viên của HECFlash luôn sẵn sàng hỗ trợ phụ huynh và học sinh xếp lịch kiểm tra đầu vào miễn phí.
+              Đội ngũ tư vấn và giáo viên của HannahCenter luôn sẵn sàng hỗ trợ phụ huynh và học sinh xếp lịch kiểm tra đầu vào miễn phí.
             </p>
             <div className="mt-7 grid gap-4">
               {(

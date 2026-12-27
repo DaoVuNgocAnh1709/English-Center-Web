@@ -66,30 +66,39 @@ export default function MaterialPage() {
   const youtubeUrl = safeExternalUrl(item?.youtubeUrl);
 
   return (
-    <section className="min-h-[70vh] bg-[#f3f6fa] py-7 md:py-9">
+    <section className="min-h-[70vh] bg-[var(--bg-cream)] py-7 md:py-10">
       <div className="container-shell">
         <Link
           href="/thu-vien"
-          className="inline-flex items-center gap-2 text-sm font-bold text-[#123d68]"
+          className="inline-flex items-center gap-2 rounded-full border-2 border-[var(--line)] bg-[var(--surface-card)] px-4 py-2 font-display text-sm font-extrabold text-[var(--brand-blue-dark)] shadow-[0_3px_0_var(--line)] transition hover:border-[var(--brand-red)] hover:text-[var(--brand-red)]"
         >
-          <ArrowLeft size={16} /> Thư viện
+          <ArrowLeft size={16} /> Thư viện học liệu
         </Link>
         {loading && !error && (
-          <p className="mt-8 text-sm font-semibold text-slate-500">Đang tải tài liệu...</p>
+          <p className="mt-8 text-sm font-bold text-[var(--muted)]">Đang tải tài liệu...</p>
         )}
-        {error && <p className="mt-8 text-red-700">{error}</p>}
+        {error && <p className="mt-8 font-bold text-[var(--brand-red-dark)]">{error}</p>}
         {item && (
           <>
             <header className="surface-panel mt-5 p-5 md:p-7">
               <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
                 <div className="max-w-3xl">
-                  <h1 className="text-2xl font-extrabold text-[#092b4c] md:text-3xl">
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    <span className="rounded-full bg-[var(--brand-red-soft)] px-3 py-1 font-display text-xs font-extrabold text-[var(--brand-red-dark)]">
+                      {item.category}
+                    </span>
+                    {item.grade !== null && (
+                      <span className="rounded-full bg-[var(--brand-amber-soft)] px-3 py-1 font-display text-xs font-extrabold text-[#9e5d00]">
+                        {gradeLabel(item.grade)}
+                      </span>
+                    )}
+                  </div>
+                  <h1 className="font-display text-2xl font-extrabold text-[var(--brand-blue-dark)] md:text-3xl">
                     {item.title}
                   </h1>
-                  <p className="mt-2 text-sm leading-6 text-slate-600">
+                  <p className="mt-2 text-sm font-semibold leading-6 text-[var(--muted)]">
                     {item.summary}
                   </p>
-                  <p className="mt-4 text-xs font-bold text-[#d91f2a]">{item.category}{item.grade !== null ? ` · ${gradeLabel(item.grade)}` : ""}</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
                   {item.fileName && (

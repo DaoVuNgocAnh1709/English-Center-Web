@@ -59,7 +59,7 @@ describe("question importer", () => {
     expect(imported.questions).toHaveLength(2);
   });
 
-  it("imports the structured Excel template with answers", async () => {
+  it("imports the structured Excel template with answers and shared Cloze passage inheritance", async () => {
     const buffer = await createExamTemplate();
     const imported = await inspectExamSource({
       buffer,
@@ -67,10 +67,14 @@ describe("question importer", () => {
       mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });
     expect(imported.extension).toBe("xlsx");
-    expect(imported.questions).toHaveLength(5);
+    expect(imported.questions).toHaveLength(6);
     expect(imported.questions[0]).toMatchObject({ answer: "B", points: 1, taskType: "PRONUNCIATION" });
     expect(imported.questions[1].content).toContain("_____");
-    expect(imported.questions[4].content).toContain("![Hình minh họa]");
+    // Questions 4, 5, 6 share passage P1 automatically even though only row 4 has passage text!
+    expect(imported.questions[3].section).toContain("(4) _____");
+    expect(imported.questions[4].section).toBe(imported.questions[3].section);
+    expect(imported.questions[5].section).toBe(imported.questions[3].section);
+    expect(imported.questions[4].taskType).toBe("CLOZE");
   });
 
   it("imports edited Excel files with namespace-prefixed OpenXML (x:workbook / x:sheets) without crashing", async () => {

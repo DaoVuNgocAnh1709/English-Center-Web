@@ -27,11 +27,13 @@ import { PrismaService } from "../prisma/prisma.service";
 import {
   ImportedQuestion,
   createExamTemplate,
+  exportExamToExcel,
   extractDocxFormattedText,
   extractPdfWithOcr,
   inspectExamSource,
   probeExamSource,
 } from "./importers/question-importer";
+import { normalizeAndValidateQuestions } from "./importers/exam-normalizer";
 import { parseQuestionTextLayout } from "./importers/pdf-question-parser";
 import { AntivirusService, MalwareDetectedError } from "./antivirus.service";
 import {
@@ -196,11 +198,12 @@ export class ContentService {
   ): Promise<GeminiImportResult> {
     const pagesPerRequest = Math.max(
       1,
-      Math.min(10, numberSetting("AI_IMPORT_PAGES_PER_REQUEST", 2)),
+      Math.min(20, numberSetting("AI_IMPORT_PAGES_PER_REQUEST", 12)),
     );
+    const rawOverlap = Number(process.env.AI_IMPORT_PAGE_OVERLAP);
     const overlap = Math.max(
       0,
-      Math.min(pagesPerRequest - 1, numberSetting("AI_IMPORT_PAGE_OVERLAP", 1)),
+      Math.min(pagesPerRequest - 1, Number.isFinite(rawOverlap) ? rawOverlap : 0),
     );
     try {
       const source = await PDFDocument.load(buffer);
@@ -299,33 +302,25 @@ export class ContentService {
         await onProgress?.(batchIndex + 1, offsets.length);
       }
 
-      const seen = new Set<string>();
-      const questions = successful
-        .flatMap((result) => result.questions)
-        .filter((question) => {
-          const key = `${question.sourcePage || 0}|${question.sourceLabel || ""}|${questionSignature(question)}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        })
-        .slice(0, 500)
-        .map((question, index) => ({ ...question, position: index + 1 }));
+      const merged = normalizeAndValidateQuestions(
+        successful.flatMap((result) => result.questions),
+        { deduplicate: true },
+      );
+      const questions = merged.questions.slice(0, 500);
       return {
         status: "SUCCESS",
         model: successful[0]?.model || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
         questions,
-        warnings: [...new Set(successful.flatMap((result) => result.warnings))],
+        warnings: [...new Set([
+          ...successful.flatMap((result) => result.warnings),
+          ...merged.warnings,
+          ...fallbackReasons,
+        ])],
         usage: {
           inputTokens: successful.reduce((sum, result) => sum + result.usage.inputTokens, 0),
           outputTokens: successful.reduce((sum, result) => sum + result.usage.outputTokens, 0),
           totalTokens: successful.reduce((sum, result) => sum + result.usage.totalTokens, 0),
         },
-        ...(fallbackReasons.length
-          ? { warnings: [...new Set([
-              ...successful.flatMap((result) => result.warnings),
-              ...fallbackReasons,
-            ])] }
-          : {}),
       };
     } catch {
       // Unit tests and legacy rows can contain non-PDF placeholder bytes. The
@@ -650,7 +645,11 @@ export class ContentService {
         orderBy: { updatedAt: "desc" },
       });
       const learned = applyCorrectionMemory(extracted.questions, correctionMemory);
-      extracted.questions = learned.questions;
+      const validated = normalizeAndValidateQuestions(learned.questions, {
+        deduplicate: true,
+      });
+      extracted.questions = validated.questions;
+      extracted.warnings = [...new Set([...extracted.warnings, ...validated.warnings])];
       if (learned.applied || learned.suppressed)
         extracted.warnings.push(
           `Đã áp dụng ${learned.applied} bản sửa và loại ${learned.suppressed} câu nhận diện nhầm từ lần giáo viên duyệt trước.`,
@@ -1243,6 +1242,12 @@ export class ContentService {
       warnings = parsed.warnings;
     }
 
+    const validatedQuick = normalizeAndValidateQuestions(questions, {
+      deduplicate: true,
+    });
+    questions = validatedQuick.questions;
+    warnings = [...new Set([...warnings, ...validatedQuick.warnings])];
+
     if (questions.length === 0) {
       throw new BadRequestException(
         "Không nhận diện được câu hỏi nào từ văn bản đã dán. Hãy đảm bảo mỗi câu bắt đầu bằng 'Câu 1:', 'Question 1:' hoặc '1.' kèm các phương án A. B. C. D.",
@@ -1290,12 +1295,12 @@ export class ContentService {
         sourcePage: 1,
         recognitionConfidence: 1,
         recognitionProvider: ExtractionProvider.MANUAL,
-        reviewFlags: [] as Prisma.InputJsonValue,
+        reviewFlags: (q.reviewFlags || []) as Prisma.InputJsonValue,
         sourceBounds: Prisma.JsonNull,
         answer: keys.get(pos) || q.answer || null,
         explanation: q.explanation || null,
         points: q.points || 1,
-        reviewedAt: new Date(),
+        reviewedAt: (q.reviewFlags || []).length ? null : new Date(),
       };
     });
 
@@ -1333,6 +1338,145 @@ export class ContentService {
         source: { select: { fileName: true, mimeType: true } },
       },
     });
+  }
+
+  async probeUploadedFile(file: Upload) {
+    const maxBytes = numberSetting("UPLOAD_MAX_FILE_MB", 15) * 1024 * 1024;
+    if (!file || !file.buffer || file.size > maxBytes || file.size < 8) {
+      throw new BadRequestException(
+        `Tệp không hợp lệ hoặc vượt ${numberSetting("UPLOAD_MAX_FILE_MB", 15)} MB.`,
+      );
+    }
+    const probe = await probeExamSource(file);
+    return {
+      fileName: normalizeOriginalFilename(file.originalname).slice(0, 180),
+      extension: probe.extension,
+      mimeType: probe.mimeType,
+      pageCount: probe.pageCount,
+      sizeBytes: file.size,
+    };
+  }
+
+  async importExamFileDirect(
+    file: Upload,
+    data: {
+      title: string;
+      summary?: string;
+      schoolLevel: string;
+      grade: number;
+      startPage?: number;
+      endPage?: number;
+      durationMinutes?: number;
+      answerText?: string;
+      showAnswers?: boolean;
+      extractQuestions?: boolean;
+    },
+    userId: string,
+    role: Role,
+  ) {
+    const maxBytes = numberSetting("UPLOAD_MAX_FILE_MB", 15) * 1024 * 1024;
+    if (!file || !file.buffer || file.size > maxBytes || file.size < 8) {
+      throw new BadRequestException(
+        `Tệp không hợp lệ hoặc vượt ${numberSetting("UPLOAD_MAX_FILE_MB", 15)} MB.`,
+      );
+    }
+    if (!data?.title?.trim() || data.title.length > 160) {
+      throw new BadRequestException("Vui lòng nhập tên đề thi hợp lệ.");
+    }
+    assertLevel(data.schoolLevel, Number(data.grade));
+    await this.assertStorageQuota(userId, file.size);
+    await this.antivirus.scan(file.buffer);
+
+    const probed = await probeExamSource(file);
+    const cleanFileName = normalizeOriginalFilename(file.originalname).slice(0, 180);
+    const checksum = createHash("sha256").update(file.buffer).digest("hex");
+
+    let source = await this.prisma.examSource.findFirst({
+      where: {
+        uploadedById: userId,
+        checksum,
+        status: SourceImportStatus.READY,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!source) {
+      const inspected = await withTimeout(
+        inspectExamSource({
+          buffer: file.buffer,
+          originalname: cleanFileName,
+          mimetype: probed.mimeType,
+        }),
+        numberSetting("IMPORT_TIMEOUT_MS", 180000),
+      );
+      const fileKey = await save(file.buffer, inspected.extension, "sources");
+      const validatedDraft = normalizeAndValidateQuestions(inspected.questions, {
+        deduplicate: inspected.extension !== "xlsx",
+      });
+      source = await this.prisma.examSource.create({
+        data: {
+          fileKey,
+          fileName: cleanFileName,
+          mimeType: inspected.mimeType,
+          pageCount: inspected.pageCount,
+          sizeBytes: file.size,
+          checksum,
+          importDraft: validatedDraft.questions as unknown as Prisma.InputJsonValue,
+          importWarnings: [
+            ...new Set([...inspected.warnings, ...validatedDraft.warnings]),
+          ] as Prisma.InputJsonValue,
+          status: SourceImportStatus.READY,
+          progress: 100,
+          statusMessage: "Sẵn sàng tạo đề",
+          processedAt: new Date(),
+          uploadedById: userId,
+        },
+      });
+    }
+
+    const startPage =
+      source.mimeType === "application/pdf"
+        ? Math.max(1, Math.min(source.pageCount, Number(data.startPage || 1)))
+        : 1;
+    const endPage =
+      source.mimeType === "application/pdf"
+        ? Math.max(
+            startPage,
+            Math.min(source.pageCount, Number(data.endPage || source.pageCount)),
+          )
+        : 1;
+
+    return this.createExam(
+      {
+        sourceId: source.id,
+        title: data.title,
+        summary: data.summary,
+        schoolLevel: data.schoolLevel,
+        grade: Number(data.grade),
+        startPage,
+        endPage,
+        durationMinutes: data.durationMinutes ? Number(data.durationMinutes) : 45,
+        answerText: data.answerText,
+        extractQuestions: data.extractQuestions !== false,
+        showAnswers: data.showAnswers !== false,
+      },
+      userId,
+      role,
+    );
+  }
+
+  async exportExamExcel(id: string, userId: string, role: Role) {
+    const exam = await this.prisma.exam.findUnique({
+      where: { id },
+      include: { questions: { orderBy: { position: "asc" } } },
+    });
+    if (!exam) throw new NotFoundException("Không tìm thấy đề thi.");
+    if (role !== Role.ADMIN && exam.createdById !== userId) {
+      throw new ForbiddenException();
+    }
+    const buffer = await exportExamToExcel(exam);
+    const safeName = `${exam.slug || "de-thi"}.xlsx`;
+    return { buffer, fileName: safeName };
   }
 
   async uploadQuestionMedia(file: Upload, userId: string) {

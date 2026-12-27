@@ -1,5 +1,5 @@
-import { HecHomeHub } from "@/components/student/hec-home-hub";
+import { HannahHomeHub } from "@/components/student/hannah-home-hub";
 
-export default function Home() {
-  return <HecHomeHub />;
+export default function HomePage() {
+  return <HannahHomeHub />;
 }

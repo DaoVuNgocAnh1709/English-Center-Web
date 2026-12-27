@@ -409,6 +409,9 @@ export function reviewFlagLabel(flag: string) {
     TYPE_NORMALIZED: "Đã chuẩn hóa loại câu",
     CHOICES_DEDUPLICATED: "Đã bỏ lựa chọn lặp",
     INTERACTION_INCOMPLETE: "Thiếu dữ liệu kéo-thả",
+    MISSING_ANSWER: "Thiếu đáp án đúng",
+    MISSING_UNDERLINE: "Thiếu gạch chân (__chữ__)",
+    BROKEN_OPTIONS: "Thiếu phương án A–D",
   };
   return labels[flag] || "Cần rà soát";
 }

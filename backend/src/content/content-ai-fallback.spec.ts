@@ -155,35 +155,57 @@ describe("ContentService Gemini fallback", () => {
     });
   });
 
-  it("splits a longer PDF into small Gemini batches and merges source pages", async () => {
-    const harness = createHarness(
-      {
-        status: "SUCCESS",
-        model: "gemini-test",
-        questions: [question(1, 1)],
-        warnings: [],
-        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-      },
-      { fileKey: chunkedKey, startPage: 4, endPage: 8 },
-    );
+  it("splits a longer PDF into small Gemini batches when configured and merges source pages", async () => {
+    const prevPages = process.env.AI_IMPORT_PAGES_PER_REQUEST;
+    const prevOverlap = process.env.AI_IMPORT_PAGE_OVERLAP;
+    process.env.AI_IMPORT_PAGES_PER_REQUEST = "2";
+    process.env.AI_IMPORT_PAGE_OVERLAP = "1";
+    try {
+      const harness = createHarness(
+        {
+          status: "SUCCESS",
+          model: "gemini-test",
+          questions: [question(1, 1)],
+          warnings: [],
+          usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        },
+        { fileKey: chunkedKey, startPage: 4, endPage: 8 },
+      );
+      let callNum = 0;
+      harness.gemini.extractPdf.mockImplementation(async () => {
+        callNum += 1;
+        return {
+          status: "SUCCESS",
+          model: "gemini-test",
+          questions: [{ ...question(callNum, 1), content: `Unique batch question ${callNum}?` }],
+          warnings: [],
+          usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        };
+      });
 
-    await harness.service.processNextExam();
+      await harness.service.processNextExam();
 
-    expect(harness.gemini.extractPdf).toHaveBeenCalledTimes(4);
-    expect(harness.tx.examQuestion.createMany).toHaveBeenCalledWith({
-      data: expect.arrayContaining([
-        expect.objectContaining({ position: 1, sourcePage: 4 }),
-        expect.objectContaining({ position: 2, sourcePage: 5 }),
-        expect.objectContaining({ position: 3, sourcePage: 6 }),
-        expect.objectContaining({ position: 4, sourcePage: 7 }),
-      ]),
-    });
-    expect(harness.tx.exam.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        aiInputTokens: 40,
-        aiOutputTokens: 20,
-      }),
-    }));
+      expect(harness.gemini.extractPdf).toHaveBeenCalledTimes(4);
+      expect(harness.tx.examQuestion.createMany).toHaveBeenCalledWith({
+        data: expect.arrayContaining([
+          expect.objectContaining({ position: 1, sourcePage: 4 }),
+          expect.objectContaining({ position: 2, sourcePage: 5 }),
+          expect.objectContaining({ position: 3, sourcePage: 6 }),
+          expect.objectContaining({ position: 4, sourcePage: 7 }),
+        ]),
+      });
+      expect(harness.tx.exam.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          aiInputTokens: 40,
+          aiOutputTokens: 20,
+        }),
+      }));
+    } finally {
+      if (prevPages === undefined) delete process.env.AI_IMPORT_PAGES_PER_REQUEST;
+      else process.env.AI_IMPORT_PAGES_PER_REQUEST = prevPages;
+      if (prevOverlap === undefined) delete process.env.AI_IMPORT_PAGE_OVERLAP;
+      else process.env.AI_IMPORT_PAGE_OVERLAP = prevOverlap;
+    }
   });
 
   it("finishes with the local parser when Gemini quota is exhausted", async () => {
@@ -207,50 +229,71 @@ describe("ContentService Gemini fallback", () => {
   });
 
   it("keeps successful AI batches and falls back only for failed batches", async () => {
-    mockedLocalExtraction.mockResolvedValue({ questions: [question(1, 1)], warnings: ["local"] });
-    const harness = createHarness(
-      {
-        status: "SUCCESS",
-        model: "gemini-test",
-        questions: [question(1, 1)],
-        warnings: [],
-        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-      },
-      { fileKey: chunkedKey, startPage: 4, endPage: 8 },
-    );
-    harness.gemini.extractPdf
-      .mockResolvedValueOnce({
-        status: "SUCCESS",
-        model: "gemini-test",
-        questions: [question(1, 1)],
-        warnings: [],
-        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-      })
-      .mockResolvedValue({
-        status: "QUOTA",
-        model: "gemini-test",
-        reason: "Gemini đã hết hạn mức.",
+    const prevPages = process.env.AI_IMPORT_PAGES_PER_REQUEST;
+    const prevOverlap = process.env.AI_IMPORT_PAGE_OVERLAP;
+    process.env.AI_IMPORT_PAGES_PER_REQUEST = "2";
+    process.env.AI_IMPORT_PAGE_OVERLAP = "1";
+    try {
+      let localCall = 0;
+      mockedLocalExtraction.mockImplementation(async () => {
+        localCall += 1;
+        return {
+          questions: [{ ...question(localCall + 10, 1), content: `Local fallback question ${localCall}?` }],
+          warnings: ["local"],
+        };
       });
+      const harness = createHarness(
+        {
+          status: "SUCCESS",
+          model: "gemini-test",
+          questions: [question(1, 1)],
+          warnings: [],
+          usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        },
+        { fileKey: chunkedKey, startPage: 4, endPage: 8 },
+      );
+      harness.gemini.extractPdf
+        .mockResolvedValueOnce({
+          status: "SUCCESS",
+          model: "gemini-test",
+          questions: [{ ...question(1, 1), content: "Gemini batch 1 question?" }],
+          warnings: [],
+          usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        })
+        .mockResolvedValue({
+          status: "QUOTA",
+          model: "gemini-test",
+          reason: "Gemini đã hết hạn mức.",
+        });
 
-    await harness.service.processNextExam();
+      await harness.service.processNextExam();
 
-    expect(mockedLocalExtraction).toHaveBeenCalledTimes(3);
-    expect(harness.tx.examQuestion.createMany).toHaveBeenCalledWith({
-      data: expect.arrayContaining([
-        expect.objectContaining({ recognitionProvider: ExtractionProvider.GEMINI }),
-        expect.objectContaining({ recognitionProvider: ExtractionProvider.LOCAL_FALLBACK }),
-      ]),
-    });
-    expect(harness.tx.exam.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        extractionProvider: ExtractionProvider.LOCAL_FALLBACK,
-        aiFallbackReason: expect.stringContaining("Một số cụm trang"),
-      }),
-    }));
+      expect(mockedLocalExtraction).toHaveBeenCalledTimes(3);
+      expect(harness.tx.examQuestion.createMany).toHaveBeenCalledWith({
+        data: expect.arrayContaining([
+          expect.objectContaining({ recognitionProvider: ExtractionProvider.GEMINI }),
+          expect.objectContaining({ recognitionProvider: ExtractionProvider.LOCAL_FALLBACK }),
+        ]),
+      });
+      expect(harness.tx.exam.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          extractionProvider: ExtractionProvider.LOCAL_FALLBACK,
+          aiFallbackReason: expect.stringContaining("Một số cụm trang"),
+        }),
+      }));
+    } finally {
+      if (prevPages === undefined) delete process.env.AI_IMPORT_PAGES_PER_REQUEST;
+      else process.env.AI_IMPORT_PAGES_PER_REQUEST = prevPages;
+      if (prevOverlap === undefined) delete process.env.AI_IMPORT_PAGE_OVERLAP;
+      else process.env.AI_IMPORT_PAGE_OVERLAP = prevOverlap;
+    }
   });
 
   it("uses the local parser without a fallback warning when AI is disabled", async () => {
-    mockedLocalExtraction.mockResolvedValue({ questions: [question(1, 4)], warnings: [] });
+    mockedLocalExtraction.mockResolvedValue({
+      questions: [{ ...question(1, 4), answer: "A" }],
+      warnings: [],
+    });
     const harness = createHarness({
       status: "DISABLED",
       model: null,

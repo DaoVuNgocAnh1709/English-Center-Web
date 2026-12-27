@@ -14,6 +14,8 @@ import {
   UserRound,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { HannahFoxMascot } from "@/components/mascot/hannah-fox-mascot";
+import { SoundToggle } from "@/components/ui/sound-toggle";
 import { apiFetch } from "@/lib/api-client";
 import {
   type FontSizeMode,
@@ -39,13 +41,12 @@ type CurrentUser = {
 };
 
 const api = process.env.NEXT_PUBLIC_API_URL || "/api";
-const initials = (name: string) =>
-  name
-    .trim()
-    .split(/\s+/)
-    .slice(-2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("") || "HV";
+const initials = (name: string) => {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "HV";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
 const accountPath = (role: CurrentUser["role"]) =>
   role === "ADMIN"
     ? "/admin"
@@ -189,43 +190,51 @@ export function Header() {
     <header
       className={`sticky top-0 z-50 bg-[var(--bg-cream)]/95 backdrop-blur transition-shadow duration-200 ${
         scrolled
-          ? "border-b border-[var(--line)] shadow-[0_6px_24px_rgba(16,32,48,.06)]"
-          : "border-b border-transparent"
+          ? "border-b-2 border-[var(--line)] shadow-[0_6px_24px_rgba(45,34,60,.08)]"
+          : "border-b-2 border-transparent"
       }`}
     >
       {isNavigating && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 overflow-hidden bg-[var(--brand-red)]/15">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-1 overflow-hidden bg-[var(--brand-red)]/15">
           <div className="h-full w-1/2 animate-pulse rounded-r-full bg-[var(--brand-red)]" />
         </div>
       )}
 
-      {/* Row 1: ForumFlash-style airy 78px header */}
-      <div className="mx-auto flex h-[58px] w-full items-center justify-between gap-4 px-[clamp(16px,3.2vw,52px)] md:h-[78px]">
+      {/* Row 1: Playful Cartoon Header */}
+      <div className="mx-auto flex h-[60px] w-full items-center justify-between gap-4 px-[clamp(16px,3.2vw,52px)] md:h-[78px]">
         <Link
           href="/"
           onClick={(event) => trackNavigation(event, "/")}
-          className="flex shrink-0 items-center"
-          aria-label="Trang chủ HECFlash"
+          className="group flex shrink-0 items-center gap-2.5"
+          aria-label="Trang chủ HannahCenter · Hannah Tool"
         >
+          <span className="relative grid size-10 shrink-0 place-items-center rounded-2xl border-2 border-[var(--brand-mango)] bg-[#fff9ec] shadow-[0_3px_0_var(--brand-mango-dark)] transition-transform group-hover:scale-105 md:size-11">
+            <HannahFoxMascot
+              size={38}
+              trackCursor={false}
+              interactive={false}
+              ariaLabel="Logo Bé Cáo Hannah"
+            />
+          </span>
           <span className="leading-none">
-            <span className="text-[22px] font-black tracking-[-.045em] text-[var(--brand-blue-dark)] md:text-[26px]">
-              HEC
+            <span className="font-display text-[20px] font-extrabold tracking-[-.02em] text-[var(--brand-blue-dark)] md:text-[24px]">
+              Hannah
             </span>
-            <span className="text-[22px] font-black tracking-[-.045em] text-[var(--brand-red)] md:text-[26px]">
-              Flash
+            <span className="font-display text-[20px] font-extrabold tracking-[-.02em] text-[var(--brand-red)] md:text-[24px]">
+              Center
             </span>
-            <span className="text-[24px] font-black text-[var(--brand-red)] md:text-[28px]">
+            <span className="font-display text-[22px] font-extrabold text-[var(--brand-mango)] md:text-[26px]">
               .
             </span>
-            <span className="mt-0.5 block text-[9.5px] font-extrabold uppercase tracking-[.18em] text-[var(--muted)]">
-              STUDY HUB
+            <span className="mt-0.5 block text-[9.5px] font-extrabold uppercase tracking-[.16em] text-[var(--muted)]">
+              HANNAH TOOL
             </span>
           </span>
         </Link>
 
         {/* Desktop Centered 4 Clean Study Tabs */}
         <nav
-          className="hidden items-center gap-3 md:flex lg:gap-6"
+          className="hidden items-center gap-2 md:flex lg:gap-3"
           aria-label="Điều hướng chính"
         >
           {links.map(([label, href]) => {
@@ -236,18 +245,13 @@ export function Header() {
                 href={href}
                 onClick={(event) => trackNavigation(event, href)}
                 aria-current={active ? "page" : undefined}
-                className={`relative whitespace-nowrap rounded-xl px-3.5 py-2.5 text-[15px] font-bold transition-colors ${
+                className={`relative whitespace-nowrap rounded-2xl border-2 px-4 py-2 font-display text-[15px] font-extrabold transition-all ${
                   active
-                    ? "text-[var(--brand-red)]"
-                    : "text-[var(--muted)] hover:text-[var(--brand-blue-dark)]"
+                    ? "border-[var(--brand-red-dark)] bg-[var(--brand-red)] text-white shadow-[0_3px_0_var(--brand-red-dark)]"
+                    : "border-transparent text-[var(--muted)] hover:border-[var(--line)] hover:bg-[var(--surface-card)] hover:text-[var(--brand-blue-dark)]"
                 }`}
               >
                 {label}
-                <span
-                  className={`absolute inset-x-3 -bottom-1 h-[2.5px] rounded-full bg-[var(--brand-red)] transition-transform duration-200 ${
-                    active ? "scale-x-100" : "scale-x-0"
-                  }`}
-                />
               </Link>
             );
           })}
@@ -263,12 +267,13 @@ export function Header() {
                   window.sessionStorage.removeItem("bp_allow_public_view");
                 }
               }}
-              className="hidden items-center gap-1.5 rounded-full bg-[var(--brand-red-deep)] px-4 py-2 text-xs font-extrabold text-white transition hover:opacity-90 sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-full border-2 border-[#4f1022] bg-[#7d1930] px-4 py-2 font-display text-xs font-extrabold text-white shadow-[0_3px_0_#4f1022] transition hover:opacity-95 sm:inline-flex"
             >
               <ArrowLeft size={14} /> Quản trị
             </Link>
           )}
 
+          <SoundToggle compact />
           {user && <NotificationBell />}
 
           <div className="relative" ref={accountRef}>
@@ -284,11 +289,11 @@ export function Header() {
               }}
               aria-expanded={accountOpen}
               aria-label="Mở khu vực tài khoản và hiển thị"
-              className="flex h-10 items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface-card)] px-2 pr-3 text-sm font-bold text-[var(--brand-blue-dark)] transition hover:border-[var(--brand-red)]/50"
+              className="flex h-11 items-center gap-2 rounded-full border-2 border-[var(--line)] bg-[var(--surface-card)] px-2 pr-3.5 font-display text-sm font-extrabold text-[var(--brand-blue-dark)] shadow-[0_3px_0_var(--line)] transition-all hover:border-[var(--brand-red)] active:translate-y-0.5"
             >
               {user ? (
                 <>
-                  <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--brand-red)] text-xs font-black text-white">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--brand-red)] font-display text-xs font-extrabold text-white">
                     {initials(user.fullName)}
                   </span>
                   <span className="hidden max-w-[130px] truncate sm:inline">
@@ -297,7 +302,7 @@ export function Header() {
                 </>
               ) : (
                 <>
-                  <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--surface)] text-[var(--brand-blue-dark)]">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--brand-amber-soft)] text-[var(--brand-blue-dark)]">
                     <UserRound size={15} />
                   </span>
                   <span className="hidden sm:inline">Tài khoản</span>
@@ -307,25 +312,25 @@ export function Header() {
             </button>
 
             {accountOpen && (
-              <div className="absolute right-0 mt-2.5 w-80 rounded-2xl border border-[var(--line)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-float)]">
+              <div className="absolute right-0 mt-2.5 w-80 rounded-[24px] border-2 border-[var(--line)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-float)]">
                 {user ? (
                   <>
-                    <div className="border-b border-[var(--line)] pb-3">
-                      <span className="inline-flex rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">
+                    <div className="border-b-2 border-[var(--line)] pb-3">
+                      <span className="inline-flex rounded-full bg-[var(--brand-aqua-soft)] px-2.5 py-0.5 font-display text-[11px] font-extrabold text-[var(--brand-aqua-dark)] dark:text-[var(--brand-aqua)]">
                         Tiến độ đã đồng bộ
                       </span>
-                      <strong className="mt-1.5 block truncate text-sm text-[var(--brand-blue-dark)]">
+                      <strong className="mt-1.5 block truncate font-display text-base text-[var(--brand-blue-dark)]">
                         {user.fullName}
                       </strong>
-                      <p className="truncate text-xs text-[var(--muted)]">
+                      <p className="truncate text-xs font-semibold text-[var(--muted)]">
                         {user.email}
                       </p>
                     </div>
-                    <div className="mt-2.5 grid gap-1.5 border-b border-[var(--line)] pb-3">
+                    <div className="mt-2.5 grid gap-1.5 border-b-2 border-[var(--line)] pb-3">
                       <Link
                         href={accountPath(user.role)}
                         onClick={() => setAccountOpen(false)}
-                        className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold text-[var(--brand-blue-dark)] transition hover:bg-[var(--surface)]"
+                        className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-extrabold text-[var(--brand-blue-dark)] transition hover:bg-[var(--surface)]"
                       >
                         <span className="flex items-center gap-2">
                           <UserRound size={15} />
@@ -338,19 +343,19 @@ export function Header() {
                       <button
                         type="button"
                         onClick={logout}
-                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-[var(--brand-red)] transition hover:bg-[var(--brand-red-soft)]"
+                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-extrabold text-[var(--brand-red)] transition hover:bg-[var(--brand-red-soft)]"
                       >
                         <LogOut size={15} /> Đăng xuất
                       </button>
                     </div>
                   </>
                 ) : (
-                  <div className="border-b border-[var(--line)] pb-3.5">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--brand-red)]">
+                  <div className="border-b-2 border-[var(--line)] pb-3.5">
+                    <p className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--brand-red)]">
                       Chế độ học thử
                     </p>
-                    <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
-                      Đăng nhập để lưu điểm số, thứ hạng Rank XP và sổ tay câu làm sai.
+                    <p className="mt-1 text-xs font-semibold leading-5 text-[var(--muted)]">
+                      Đăng nhập để lưu điểm số, huy hiệu Rank XP và thẻ Flashcard câu sai cùng Bé Cáo Hannah.
                     </p>
                     <div className="mt-3 grid grid-cols-2 gap-2">
                       <Link
@@ -374,10 +379,10 @@ export function Header() {
                 {/* Display Settings */}
                 <div className="mt-3 space-y-3">
                   <div>
-                    <span className="block text-[11px] font-extrabold uppercase tracking-wider text-[var(--muted)]">
-                      Cỡ chữ
+                    <span className="block font-display text-[11px] font-extrabold uppercase tracking-wider text-[var(--muted)]">
+                      Cỡ chữ (rất hợp cho các bé!)
                     </span>
-                    <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface)] p-1">
+                    <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-2xl bg-[var(--surface)] p-1">
                       {(
                         [
                           ["sm", "Nhỏ"],
@@ -389,7 +394,7 @@ export function Header() {
                           key={value}
                           type="button"
                           onClick={() => handleFontSize(value)}
-                          className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                          className={`rounded-xl py-1.5 font-display text-xs font-extrabold transition ${
                             fontSize === value
                               ? "bg-[var(--surface-card)] text-[var(--brand-red)] shadow-sm"
                               : "text-[var(--muted)] hover:text-[var(--brand-blue-dark)]"
@@ -401,14 +406,14 @@ export function Header() {
                     </div>
                   </div>
                   <div>
-                    <span className="block text-[11px] font-extrabold uppercase tracking-wider text-[var(--muted)]">
+                    <span className="block font-display text-[11px] font-extrabold uppercase tracking-wider text-[var(--muted)]">
                       Giao diện
                     </span>
-                    <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface)] p-1">
+                    <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-2xl bg-[var(--surface)] p-1">
                       {(
                         [
                           ["light", "Sáng", Sun],
-                          ["dark", "Tối", Moon],
+                          ["dark", "Sao đêm", Moon],
                           ["system", "Máy", Monitor],
                         ] as const
                       ).map(([value, label, Icon]) => (
@@ -416,7 +421,7 @@ export function Header() {
                           key={value}
                           type="button"
                           onClick={() => handleTheme(value)}
-                          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-bold transition ${
+                          className={`flex items-center justify-center gap-1 rounded-xl py-1.5 font-display text-xs font-extrabold transition ${
                             theme === value
                               ? "bg-[var(--surface-card)] text-[var(--brand-red)] shadow-sm"
                               : "text-[var(--muted)] hover:text-[var(--brand-blue-dark)]"
@@ -437,7 +442,7 @@ export function Header() {
       {/* Row 2 on Mobile: Clean 4 Study Tabs */}
       <nav
         aria-label="Điều hướng di động"
-        className="no-scrollbar flex items-center justify-around gap-1 overflow-x-auto border-t border-[var(--line)] bg-[var(--bg-cream)] px-3 md:hidden"
+        className="no-scrollbar flex items-center justify-around gap-1 overflow-x-auto border-t-2 border-[var(--line)] bg-[var(--bg-cream)] px-3 py-1.5 md:hidden"
       >
         {links.map(([label, href]) => {
           const active = isActiveLink(href);
@@ -446,14 +451,13 @@ export function Header() {
               key={label}
               href={href}
               onClick={(event) => trackNavigation(event, href)}
-              className={`relative shrink-0 px-2.5 py-2.5 text-xs font-bold transition ${
-                active ? "text-[var(--brand-red)]" : "text-[var(--muted)]"
+              className={`shrink-0 rounded-xl px-3 py-1.5 font-display text-xs font-extrabold transition ${
+                active
+                  ? "bg-[var(--brand-red)] text-white"
+                  : "text-[var(--muted)]"
               }`}
             >
               {label}
-              {active && (
-                <span className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-[var(--brand-red)]" />
-              )}
             </Link>
           );
         })}

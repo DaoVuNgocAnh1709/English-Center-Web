@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, FileSearch } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FileSearch } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import { Field } from "./ui-primitives";
 import {
@@ -63,16 +63,29 @@ export function AnswerEditor({
   onConfirmTrusted: () => void;
 }) {
   const [bulk, setBulk] = useState("");
-  const [filter, setFilter] = useState<"ALL" | "REVIEW" | "CONFIRMED">("ALL");
+  const [filter, setFilter] = useState<"ALL" | "REVIEW" | "MISSING_ANS" | "CONFIRMED">("ALL");
   const [showManual, setShowManual] = useState(false);
   const [manualTaskType, setManualTaskType] = useState("GENERAL");
   const [activePosition, setActivePosition] = useState(exam.questions[0]?.position ?? 1);
   const unreviewed = exam.questions.filter((question) => !question.reviewedAt);
-  const needsReview = unreviewed.filter(
+  const missingAnswers = exam.questions.filter(
+    (question) => question.kind !== "ESSAY" && !question.answer?.trim(),
+  );
+  const needsReview = exam.questions.filter(
     (question) =>
-      question.recognitionConfidence < 0.68 ||
+      (!question.reviewedAt && question.recognitionConfidence < 0.68) ||
       questionReviewFlags(question.reviewFlags).some((flag) =>
-        ["POSSIBLE_VOCABULARY", "POSSIBLE_THEORY", "COMPLEX_LAYOUT", "OCR_REVIEW"].includes(flag),
+        [
+          "POSSIBLE_VOCABULARY",
+          "POSSIBLE_THEORY",
+          "COMPLEX_LAYOUT",
+          "OCR_REVIEW",
+          "MISSING_ANSWER",
+          "MISSING_UNDERLINE",
+          "BROKEN_OPTIONS",
+          "NO_OPTIONS",
+          "INTERACTION_INCOMPLETE",
+        ].includes(flag),
       ),
   );
   const confirmed = exam.questions.filter((question) => Boolean(question.reviewedAt));
@@ -83,7 +96,13 @@ export function AnswerEditor({
     return counts;
   }, {});
   const visibleQuestions =
-    filter === "REVIEW" ? needsReview : filter === "CONFIRMED" ? confirmed : exam.questions;
+    filter === "REVIEW"
+      ? needsReview
+      : filter === "MISSING_ANS"
+        ? missingAnswers
+        : filter === "CONFIRMED"
+          ? confirmed
+          : exam.questions;
   const activeQuestion =
     exam.questions.find((question) => question.position === activePosition) ||
     visibleQuestions[0] ||
@@ -94,15 +113,21 @@ export function AnswerEditor({
 
   return (
     <div>
-      <div className="grid gap-px overflow-hidden rounded-xl bg-slate-200 sm:grid-cols-3">
+      <div className="grid gap-px overflow-hidden rounded-xl bg-slate-200 sm:grid-cols-4">
         <div className="bg-white px-4 py-3">
           <span className="block text-xs font-semibold text-slate-500">Tổng số câu</span>
           <strong className="mt-1 block text-lg text-[#092b4c]">{exam.questions.length} câu</strong>
         </div>
         <div className="bg-white px-4 py-3">
-          <span className="block text-xs font-semibold text-slate-500">Cần giáo viên xem</span>
+          <span className="block text-xs font-semibold text-slate-500">Cần kiểm tra / Lỗi</span>
           <strong className={`mt-1 block text-lg ${needsReview.length ? "text-amber-700" : "text-emerald-700"}`}>
             {needsReview.length} câu
+          </strong>
+        </div>
+        <div className="bg-white px-4 py-3">
+          <span className="block text-xs font-semibold text-slate-500">Thiếu đáp án</span>
+          <strong className={`mt-1 block text-lg ${missingAnswers.length ? "text-rose-700" : "text-emerald-700"}`}>
+            {missingAnswers.length} câu
           </strong>
         </div>
         <div className="bg-white px-4 py-3">
@@ -111,12 +136,20 @@ export function AnswerEditor({
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" aria-label="Nguồn nhận diện câu hỏi">
-        <span className="font-semibold text-slate-500">Nguồn xử lý:</span>
-        {providerCounts.GEMINI > 0 && <span className="rounded-full bg-violet-50 px-2.5 py-1 font-bold text-violet-700">Gemini {providerCounts.GEMINI}</span>}
-        {providerCounts.LOCAL_FALLBACK > 0 && <span className="rounded-full bg-amber-50 px-2.5 py-1 font-bold text-amber-800">Dự phòng {providerCounts.LOCAL_FALLBACK}</span>}
-        {providerCounts.LOCAL > 0 && <span className="rounded-full bg-slate-100 px-2.5 py-1 font-bold text-slate-700">Nội bộ {providerCounts.LOCAL}</span>}
-        {providerCounts.MANUAL > 0 && <span className="rounded-full bg-blue-50 px-2.5 py-1 font-bold text-blue-700">Thủ công {providerCounts.MANUAL}</span>}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs" aria-label="Nguồn nhận diện câu hỏi">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-slate-500">Nguồn xử lý:</span>
+          {providerCounts.GEMINI > 0 && <span className="rounded-full bg-violet-50 px-2.5 py-1 font-bold text-violet-700">Gemini {providerCounts.GEMINI}</span>}
+          {providerCounts.LOCAL_FALLBACK > 0 && <span className="rounded-full bg-amber-50 px-2.5 py-1 font-bold text-amber-800">Dự phòng {providerCounts.LOCAL_FALLBACK}</span>}
+          {providerCounts.LOCAL > 0 && <span className="rounded-full bg-slate-100 px-2.5 py-1 font-bold text-slate-700">Nội bộ {providerCounts.LOCAL}</span>}
+          {providerCounts.MANUAL > 0 && <span className="rounded-full bg-blue-50 px-2.5 py-1 font-bold text-blue-700">Thủ công {providerCounts.MANUAL}</span>}
+        </div>
+        <a
+          href={`${api}/staff/content/exams/${exam.id}/export-excel`}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100"
+        >
+          <Download size={14} /> Xuất đề ra Excel (.xlsx)
+        </a>
       </div>
 
       {exam.status === "PUBLISHED" && (
@@ -142,7 +175,7 @@ export function AnswerEditor({
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2" aria-label="Lọc câu hỏi">
-        {(["ALL", "REVIEW", "CONFIRMED"] as const).map((value) => (
+        {(["ALL", "REVIEW", "MISSING_ANS", "CONFIRMED"] as const).map((value) => (
           <button
             key={value}
             type="button"
@@ -153,7 +186,9 @@ export function AnswerEditor({
               ? `Tất cả (${exam.questions.length})`
               : value === "REVIEW"
                 ? `Cần kiểm tra (${needsReview.length})`
-                : `Đã kiểm tra (${confirmed.length})`}
+                : value === "MISSING_ANS"
+                  ? `Thiếu đáp án (${missingAnswers.length})`
+                  : `Đã kiểm tra (${confirmed.length})`}
           </button>
         ))}
       </div>

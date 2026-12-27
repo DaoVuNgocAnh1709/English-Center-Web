@@ -42,7 +42,7 @@ export function TeacherApplicationForm() {
         Đăng ký ứng tuyển giáo viên
       </h2>
       <p className="text-sm text-[var(--muted)] md:col-span-2">
-        Đội ngũ phụ trách chuyên môn của HECFlash sẽ xem hồ sơ và liên hệ trực tiếp với bạn.
+        Đội ngũ phụ trách chuyên môn của HannahCenter sẽ xem hồ sơ và liên hệ trực tiếp với bạn.
       </p>
       <Field name="fullName" label="Họ và tên" required />
       <Field name="phone" label="Số điện thoại" type="tel" required />
